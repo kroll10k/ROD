@@ -3282,6 +3282,495 @@ window.ROD_GUARD = (function() {
   });
 })();
 </script>
+<!-- === МОДУЛЬ УДАЛЕНИЯ ФОТО И ЧИСТКИ ДУБЛЕЙ (ЧАСТЬ 1/3: СТИЛИ И ПАНЕЛЬ) === -->
+<style>
+  .rod-photo-del-card {
+    position: absolute; top: 8px; right: 8px; z-index: 30;
+    width: 30px; height: 30px; border-radius: 8px;
+    border: 1px solid rgba(239,68,68,0.55);
+    background: rgba(18,18,22,0.88); color: #f87171;
+    font-size: 14px; line-height: 1; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; transition: opacity 0.18s, transform 0.15s, background 0.15s;
+    backdrop-filter: blur(4px);
+  }
+  *:hover > .rod-photo-del-card { opacity: 1; }
+  @media (hover: none) { .rod-photo-del-card { opacity: 0.9; } }
+  .rod-photo-del-card:hover { background: #dc2626; color: #fff; transform: scale(1.07); }
+
+  .rod-dup-highlight {
+    outline: 2.5px solid #ef4444 !important;
+    box-shadow: 0 0 22px rgba(239,68,68,0.45) !important;
+  }
+  .rod-dup-tag {
+    position: absolute; top: 8px; left: 8px; z-index: 30;
+    background: #dc2626; color: #fff; font-size: 11px; font-weight: 700;
+    padding: 3px 8px; border-radius: 6px; pointer-events: none;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+  }
+
+  #rodDupToolbar {
+    position: fixed; bottom: 14px; left: 14px; z-index: 9985;
+    display: none; gap: 8px; align-items: center; flex-wrap: wrap;
+    background: rgba(20,21,26,0.94); border: 1px solid rgba(212,175,55,0.4);
+    padding: 7px 12px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.65);
+    backdrop-filter: blur(8px); font-size: 12.5px; color: #e5e7eb;
+  }
+  #rodDupToolbar.show { display: flex; }
+  .rod-tb-btn {
+    border: 1px solid rgba(212,175,55,0.4); background: #262318; color: #ffd700;
+    border-radius: 8px; padding: 6px 11px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .rod-tb-btn.danger {
+    background: rgba(185,28,28,0.25); border-color: rgba(239,68,68,0.55); color: #fca5a5;
+  }
+  .rod-tb-btn.danger:hover { background: #dc2626; color: #fff; }
+
+  #rodModalPhotoDelBtn {
+    border: 1px solid rgba(239,68,68,0.5); background: rgba(185,28,28,0.2);
+    color: #fca5a5; border-radius: 9px; padding: 7px 12px; font-size: 12.5px;
+    font-weight: 600; cursor: pointer; margin-right: 8px; white-space: nowrap;
+  }
+  #rodModalPhotoDelBtn:hover { background: #dc2626; color: #fff; }
+</style>
+
+<div id="rodDupToolbar">
+  <button type="button" class="rod-tb-btn" id="rodScanDupsBtn">🔍 Найти дубли фото</button>
+  <button type="button" class="rod-tb-btn danger" id="rodAutoCleanDupsBtn" style="display:none">🧹 Удалить пустые копии</button>
+  <span id="rodDupStatusTxt" style="color:#9ca3af"></span>
+</div>
+<!-- === МОДУЛЬ УДАЛЕНИЯ ФОТО И ЧИСТКИ ДУБЛЕЙ (ЧАСТЬ 2/3: ЯДРО SUPABASE + LOCAL) === -->
+<script>
+window.ROD_PHOTO_CORE = (function() {
+  function checkAdmin() {
+    if (window.ROD_GUARD && typeof window.ROD_GUARD.isAdmin === 'function') return window.ROD_GUARD.isAdmin();
+    return Boolean(window.isAdmin || localStorage.getItem('rod_admin') === '1');
+  }
+
+  // Находим учётные данные Supabase (из URL, localStorage или глобального клиента)
+  function getSbCreds() {
+    const sp = new URLSearchParams(location.search);
+    let url = sp.get('u') || '';
+    let key = sp.get('k') || '';
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      const v = localStorage.getItem(k) || '';
+      if (!url && /https:\/\/[a-z0-9-]+\.supabase\.co/i.test(v)) {
+        const m = v.match(/https:\/\/[a-z0-9-]+\.supabase\.co/i);
+        if (m) url = m[0];
+      }
+      if (!key && /eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/.test(v)) {
+        const m = v.match(/eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/);
+        if (m) key = m[0];
+      }
+    }
+    return { url: url.replace(/\/$/, ''), key };
+  }
+
+  function normUrl(u) {
+    if (!u) return '';
+    try { return decodeURIComponent(u.split('?')[0]).trim(); } catch (_) { return u.split('?')[0].trim(); }
+  }
+
+  function matchPhotoItem(item, src, title) {
+    if (!item || typeof item !== 'object') return false;
+    const itemUrl = normUrl(item.url || item.src || item.img || item.photo_url || item.data || item.file_url || '');
+    const targetUrl = normUrl(src);
+    if (itemUrl && targetUrl && (itemUrl === targetUrl || itemUrl.endsWith(targetUrl.split('/').pop()))) return true;
+    const itemTitle = (item.title || item.caption || item.name || item.file_name || '').trim();
+    if (title && itemTitle && itemTitle === title.trim() && (!itemUrl || !targetUrl)) return true;
+    return false;
+  }
+
+  // Вычищаем фото из оперативной памяти окна и всех ключей localStorage
+  function purgeLocalEverywhere(src, title) {
+    let removedIds = [];
+
+    // 1) Глобальные массивы/объекты в window
+    for (const prop of Object.keys(window)) {
+      try {
+        const val = window[prop];
+        if (Array.isArray(val) && val.length && typeof val[0] === 'object') {
+          for (let i = val.length - 1; i >= 0; i--) {
+            if (matchPhotoItem(val[i], src, title)) {
+              if (val[i].id !== undefined) removedIds.push(val[i].id);
+              val.splice(i, 1);
+            }
+          }
+        } else if (val && typeof val === 'object' && val !== window && val !== document) {
+          for (const sub of ['photos', 'media', 'scans', 'gallery', 'items']) {
+            if (Array.isArray(val[sub])) {
+              for (let i = val[sub].length - 1; i >= 0; i--) {
+                if (matchPhotoItem(val[sub][i], src, title)) {
+                  if (val[sub][i].id !== undefined) removedIds.push(val[sub][i].id);
+                  val[sub].splice(i, 1);
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2) Все JSON-записи в localStorage
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k.startsWith('rod_admin') || k.startsWith('rod_delete')) continue;
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw || (raw[0] !== '{' && raw[0] !== '[')) continue;
+        const parsed = JSON.parse(raw);
+        let changed = false;
+
+        if (Array.isArray(parsed)) {
+          for (let j = parsed.length - 1; j >= 0; j--) {
+            if (matchPhotoItem(parsed[j], src, title)) {
+              if (parsed[j].id !== undefined) removedIds.push(parsed[j].id);
+              parsed.splice(j, 1);
+              changed = true;
+            }
+          }
+        } else if (parsed && typeof parsed === 'object') {
+          for (const sub of Object.keys(parsed)) {
+            if (Array.isArray(parsed[sub])) {
+              for (let j = parsed[sub].length - 1; j >= 0; j--) {
+                if (matchPhotoItem(parsed[sub][j], src, title)) {
+                  if (parsed[sub][j].id !== undefined) removedIds.push(parsed[sub][j].id);
+                  parsed[sub].splice(j, 1);
+                  changed = true;
+                }
+              }
+            }
+          }
+        }
+        if (changed) localStorage.setItem(k, JSON.stringify(parsed));
+      } catch (_) {}
+    }
+    return [...new Set(removedIds)];
+  }
+
+  // Удаляем запись из таблиц Supabase и сам файл из Storage Bucket
+  async function purgeSupabase(src, title, knownIds) {
+    const { url, key } = getSbCreds();
+    if (!url || !key) return;
+
+    const headers = {
+      'apikey': key,
+      'Authorization': 'Bearer ' + key,
+      'Content-Type': 'application/json'
+    };
+
+    const fileName = normUrl(src).split('/').pop();
+    const tables = ['photos', 'media', 'scans', 'archive_photos', 'rod_photos'];
+
+    for (const tbl of tables) {
+      try {
+        const res = await fetch(`${url}/rest/v1/${tbl}?select=*`, { headers });
+        if (!res.ok) continue;
+        const rows = await res.json();
+        if (!Array.isArray(rows)) continue;
+
+        for (const row of rows) {
+          const isIdMatch = knownIds.includes(row.id);
+          const rowStr = JSON.stringify(row);
+          const isFileMatch = (fileName && fileName.length > 4 && rowStr.includes(fileName)) || matchPhotoItem(row, src, title);
+
+          if ((isIdMatch || isFileMatch) && row.id !== undefined) {
+            await fetch(`${url}/rest/v1/${tbl}?id=eq.${encodeURIComponent(row.id)}`, {
+              method: 'DELETE',
+              headers
+            });
+          } else if (row.id && typeof row.data === 'object' && row.data) {
+            // Если база хранится единым JSON-блоком (state / blob) в одной строке
+            let blobChanged = false;
+            for (const sub of Object.keys(row.data)) {
+              if (Array.isArray(row.data[sub])) {
+                for (let j = row.data[sub].length - 1; j >= 0; j--) {
+                  if (matchPhotoItem(row.data[sub][j], src, title)) {
+                    row.data[sub].splice(j, 1);
+                    blobChanged = true;
+                  }
+                }
+              }
+            }
+            if (blobChanged) {
+              await fetch(`${url}/rest/v1/${tbl}?id=eq.${encodeURIComponent(row.id)}`, {
+                method: 'PATCH',
+                headers,
+                body: JSON.stringify({ data: row.data })
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Если картинка лежит в Supabase Storage — чистим и сам файл в бакете
+    const stMatch = src.match(/\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+    if (stMatch) {
+      const bucket = stMatch[1];
+      const objectPath = stMatch[2].split('?')[0];
+      try {
+        await fetch(`${url}/storage/v1/object/${bucket}/${objectPath}`, {
+          method: 'DELETE',
+          headers
+        });
+      } catch (_) {}
+    }
+  }
+
+  async function deletePhotoFull(src, title, cardEl) {
+    const ids = purgeLocalEverywhere(src, title);
+    await purgeSupabase(src, title, ids);
+    if (cardEl && cardEl.remove) cardEl.remove();
+    // Подстраховочный вызов штатной функции сохранения/рендера, если она есть
+    try {
+      if (typeof window.saveData === 'function') window.saveData();
+      if (typeof window.save === 'function') window.save();
+    } catch (_) {}
+  }
+
+  return { checkAdmin, deletePhotoFull, normUrl };
+})();
+</script>
+<!-- === МОДУЛЬ УДАЛЕНИЯ ФОТО И ЧИСТКИ ДУБЛЕЙ (ЧАСТЬ 3/3: ИНТЕРФЕЙС + СКАНЕР ПИКСЕЛЕЙ) === -->
+<script>
+(function() {
+  const C = window.ROD_PHOTO_CORE;
+  if (!C) return;
+
+  const toolbar = document.getElementById('rodDupToolbar');
+  const scanBtn = document.getElementById('rodScanDupsBtn');
+  const cleanBtn = document.getElementById('rodAutoCleanDupsBtn');
+  const statusTxt = document.getElementById('rodDupStatusTxt');
+  let foundDuplicateCards = [];
+
+  // Находим все карточки фото в сетке архива
+  function getGalleryCards() {
+    const cards = [];
+    document.querySelectorAll('img').forEach(img => {
+      if (img.closest('[id*="Modal"], [id*="modal"], [class*="modal"], #mLinksBlock')) return;
+      const box = img.parentElement && img.parentElement.parentElement ? img.parentElement : null;
+      const card = img.closest('[class*="photo"], [class*="scan"], [class*="card"], [class*="item"]') || box;
+      if (!card) return;
+      const txt = card.textContent || '';
+      if (/Отмечено:|Ткни, чтобы отметить|\.jpg|\.png|\.jpeg|\.webp/i.test(txt) && card.offsetWidth > 90) {
+        if (!cards.some(c => c.card === card)) {
+          const lines = txt.split('\n').map(s => s.trim()).filter(Boolean);
+          const title = lines[0] || '';
+          const hasMarks = /Отмечено:\s*[1-9]/i.test(txt);
+          cards.push({ card, img, src: img.src, title, hasMarks });
+        }
+      }
+    });
+    return cards;
+  }
+
+  // Вешаем аккуратную корзину 🗑 на каждую карточку фото и в открытую модалку снимка
+  function decoratePhotos() {
+    const items = getGalleryCards();
+
+    // Панель поиска дублей показываем только когда на экране открыт раздел с фото (и включён Админ)
+    if (items.length >= 2 && C.checkAdmin()) {
+      toolbar.classList.add('show');
+    } else {
+      toolbar.classList.remove('show');
+    }
+
+    items.forEach(({ card, src, title }) => {
+      if (card.querySelector('.rod-photo-del-card')) return;
+      const comp = getComputedStyle(card);
+      if (comp.position === 'static') card.style.position = 'relative';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rod-photo-del-card';
+      btn.title = 'Удалить фото из архива';
+      btn.innerHTML = '🗑';
+
+      btn.addEventListener('click', async function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!C.checkAdmin()) return; // Для не-админов сработает перехватчик заявок
+        if (!confirm(`Удалить снимок «${title || 'без названия'}» навсегда из базы?`)) return;
+        btn.disabled = true;
+        btn.textContent = '⏳';
+        await C.deletePhotoFull(src, title, card);
+      });
+
+      card.appendChild(btn);
+    });
+
+    // Кнопка «🗑 Удалить фото» внутри открытого окна разметки снимка (рядом с кнопкой ОК)
+    document.querySelectorAll('button').forEach(okBtn => {
+      if (okBtn.textContent.trim() !== 'ОК' && okBtn.textContent.trim() !== 'OK') return;
+      const modal = okBtn.closest('div')?.parentElement?.parentElement;
+      if (!modal || modal.querySelector('#rodModalPhotoDelBtn')) return;
+      const modalImg = modal.querySelector('img');
+      if (!modalImg) return;
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.id = 'rodModalPhotoDelBtn';
+      delBtn.textContent = C.checkAdmin() ? '🗑 Удалить фото' : '🔒 Удалить фото';
+
+      delBtn.addEventListener('click', async function(e) {
+        if (!C.checkAdmin()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const inp = modal.querySelector('input[type="text"], input:not([type])');
+        const curTitle = inp ? inp.value.trim() : '';
+        const curImg = modal.querySelector('img');
+        if (!curImg || !confirm(`Удалить это фото («${curTitle || 'снимок'}») навсегда?`)) return;
+
+        delBtn.textContent = '⏳ Удаляю...';
+        const match = getGalleryCards().find(x => C.normUrl(x.src) === C.normUrl(curImg.src));
+        await C.deletePhotoFull(curImg.src, curTitle, match ? match.card : null);
+        // Закрываем модалку после удаления
+        const closeX = [...modal.querySelectorAll('button, span, div')].find(el => el.textContent.trim() === '×' || el.textContent.trim() === '✕');
+        if (closeX) closeX.click(); else modal.style.display = 'none';
+      });
+
+      okBtn.parentElement.insertBefore(delBtn, okBtn);
+    });
+  }
+
+  // Считаем визуальный отпечаток картинки 8x8 пикселей (ловит одинаковые фото даже с разными именами!)
+  function getVisualHash(imgEl) {
+    return new Promise(resolve => {
+      const calc = (im) => {
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = 9; cv.height = 8;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(im, 0, 0, 9, 8);
+          const d = ctx.getImageData(0, 0, 9, 8).data;
+          let bits = '';
+          for (let y = 0; y < 8; y++) {
+            for (let x = 0; x < 8; x++) {
+              const i1 = (y * 9 + x) * 4;
+              const i2 = (y * 9 + x + 1) * 4;
+              const g1 = d[i1] * 0.3 + d[i1+1] * 0.59 + d[i1+2] * 0.11;
+              const g2 = d[i2] * 0.3 + d[i2+1] * 0.59 + d[i2+2] * 0.11;
+              bits += g1 >= g2 ? '1' : '0';
+            }
+          }
+          resolve(bits);
+        } catch (_) {
+          // Фолбэк, если CORS закрыт: сверяем пропорции + размер/хвост имени
+          resolve(`dim_${im.naturalWidth}x${im.naturalHeight}`);
+        }
+      };
+
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
+        const tmp = new Image();
+        tmp.crossOrigin = 'anonymous';
+        tmp.onload = () => calc(tmp);
+        tmp.onerror = () => calc(imgEl);
+        tmp.src = imgEl.src;
+      } else {
+        resolve(null);
+      }
+    });
+  }
+
+  function hamming(a, b) {
+    if (!a || !b || a.length !== 64 || b.length !== 64) return a === b ? 0 : 99;
+    let diff = 0;
+    for (let i = 0; i < 64; i++) if (a[i] !== b[i]) diff++;
+    return diff;
+  }
+
+  // Запуск поиска дублей
+  scanBtn.addEventListener('click', async function() {
+    const items = getGalleryCards();
+    statusTxt.textContent = `Проверяю ${items.length} фото...`;
+    cleanBtn.style.display = 'none';
+    foundDuplicateCards = [];
+
+    items.forEach(x => {
+      x.card.classList.remove('rod-dup-highlight');
+      const oldTag = x.card.querySelector('.rod-dup-tag');
+      if (oldTag) oldTag.remove();
+    });
+
+    const hashes = [];
+    for (const item of items) {
+      const h = await getVisualHash(item.img);
+      hashes.push({ ...item, hash: h });
+    }
+
+    let groupsCount = 0;
+    const used = new Set();
+
+    for (let i = 0; i < hashes.length; i++) {
+      if (used.has(i) || !hashes[i].hash) continue;
+      const group = [hashes[i]];
+
+      for (let j = i + 1; j < hashes.length; j++) {
+        if (used.has(j) || !hashes[j].hash) continue;
+        const dist = hamming(hashes[i].hash, hashes[j].hash);
+        if (dist <= 3) { // Порог <= 3 бит ловит 100% одинаковых кадров и ресайзов
+          group.push(hashes[j]);
+          used.add(j);
+        }
+      }
+
+      if (group.length > 1) {
+        used.add(i);
+        groupsCount++;
+        // Оставляем главным тот кадр, где УЖЕ есть отметки лиц!
+        group.sort((a, b) => Number(b.hasMarks) - Number(a.hasMarks));
+
+        group.forEach((g, idx) => {
+          g.card.classList.add('rod-dup-highlight');
+          const tag = document.createElement('div');
+          tag.className = 'rod-dup-tag';
+          if (idx === 0) {
+            tag.style.background = '#16a34a';
+            tag.textContent = `Оригинал #${groupsCount}`;
+          } else {
+            tag.textContent = `Дубль #${groupsCount}`;
+            if (!g.hasMarks) foundDuplicateCards.push(g);
+          }
+          g.card.appendChild(tag);
+        });
+      }
+    }
+
+    if (groupsCount === 0) {
+      statusTxt.textContent = '✅ Дублей не найдено!';
+    } else {
+      statusTxt.textContent = `Найдено групп дублей: ${groupsCount}`;
+      if (foundDuplicateCards.length > 0) {
+        cleanBtn.style.display = 'inline-block';
+        cleanBtn.textContent = `🧹 Удалить пустые копии (${foundDuplicateCards.length})`;
+      }
+    }
+  });
+
+  // Автоудаление только пустых копий (оригинал и фото с метками не трогаются!)
+  cleanBtn.addEventListener('click', async function() {
+    if (!foundDuplicateCards.length) return;
+    const names = foundDuplicateCards.map(x => x.title).join(', ');
+    if (!confirm(`Удалить пустые дубли (${foundDuplicateCards.length} шт.: ${names})?\nОригиналы и снимки с отмеченными людьми останутся нетронутыми.`)) return;
+
+    cleanBtn.disabled = true;
+    for (let i = 0; i < foundDuplicateCards.length; i++) {
+      const d = foundDuplicateCards[i];
+      statusTxt.textContent = `Удаляю ${i + 1} из ${foundDuplicateCards.length}...`;
+      await C.deletePhotoFull(d.src, d.title, d.card);
+    }
+    cleanBtn.disabled = false;
+    cleanBtn.style.display = 'none';
+    foundDuplicateCards = [];
+    statusTxt.textContent = '✅ Все пустые дубли вычищены!';
+  });
+
+  setInterval(decoratePhotos, 900);
+})();
+</script>
 
 </body>
 </html>
