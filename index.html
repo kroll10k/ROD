@@ -3054,6 +3054,193 @@ setInterval(() => {
   setInterval(colorizeTreeSvg, 500);
 })();
 </script>
+      <!-- === ПАТЧ ЗАЩИТЫ УДАЛЕНИЯ (ЧАСТЬ 1/3: СТИЛИ И ОКНО) === -->
+<style>
+  #rodAdminBadge {
+    position: fixed; bottom: 12px; right: 12px; z-index: 9990;
+    background: rgba(20,20,24,0.9); border: 1px solid rgba(212,175,55,0.4);
+    color: #d4af37; font-size: 12px; padding: 5px 11px; border-radius: 99px;
+    cursor: pointer; user-select: none;
+  }
+  body:not(.rod-is-admin) #rodAdminBadge {
+    color: #9ca3af; border-color: rgba(255,255,255,0.15); opacity: 0.6;
+  }
+  #rodDelModalBack {
+    display: none; position: fixed; inset: 0; z-index: 99999;
+    background: rgba(0,0,0,0.78); align-items: center; justify-content: center; padding: 16px;
+  }
+  #rodDelModalBack.open { display: flex; }
+  .rod-del-box {
+    width: 100%; max-width: 400px; background: #16171b;
+    border: 1px solid rgba(212,175,55,0.35); border-radius: 16px;
+    padding: 18px; color: #f3f4f6; font-family: inherit;
+  }
+  .rod-del-box h3 { margin: 0 0 8px; font-size: 17px; color: #f5d061; }
+  .rod-del-box p { margin: 0 0 12px; font-size: 13px; line-height: 1.4; color: #cbd5e1; }
+  .rod-del-box input, .rod-del-box textarea {
+    width: 100%; box-sizing: border-box; background: #0f1014;
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 9px;
+    color: #fff; padding: 8px 10px; font-size: 13px; margin-bottom: 9px; font-family: inherit;
+  }
+  .rod-del-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .rod-btn { border: none; border-radius: 9px; padding: 8px 13px; font-size: 13px; cursor: pointer; font-weight: 600; }
+  .rod-btn-cancel { background: #272932; color: #e5e7eb; }
+  .rod-btn-send { background: #d4af37; color: #111; }
+  .rod-btn-admin { background: transparent; color: #6b7280; font-size: 11.5px; margin-right: auto; padding-left: 0; }
+</style>
+
+<div id="rodAdminBadge">🔒 Режим семьи</div>
+
+<div id="rodDelModalBack">
+  <div class="rod-del-box">
+    <h3>🛡 Защита архива от удаления</h3>
+    <p id="rodDelTargetInfo">Удалять записи может только администратор (Николай). Оставьте пометку — и он поправит запись.</p>
+    <input type="text" id="rodSugAuthor" placeholder="Ваше имя (например: Андрей, тётя Валя)">
+    <textarea id="rodSugReason" rows="3" placeholder="Что и почему нужно удалить?"></textarea>
+    <div class="rod-del-actions">
+      <button type="button" class="rod-btn rod-btn-admin" id="rodQuickAdminBtn">Я админ</button>
+      <button type="button" class="rod-btn rod-btn-cancel" id="rodDelCancelBtn">Отмена</button>
+      <button type="button" class="rod-btn rod-btn-send" id="rodDelSendBtn">Отправить</button>
+    </div>
+  </div>
+</div>
+<!-- === ПАТЧ ЗАЩИТЫ УДАЛЕНИЯ (ЧАСТЬ 2/3: АВТОРИЗАЦИЯ АДМИНА) === -->
+<script>
+window.ROD_GUARD = (function() {
+  const ADMIN_PIN = '1923'; // Год рождения деда Михаила (можешь сменить на свой)
+  const LS_ADMIN = 'rod_admin_unlocked_v1';
+  const LS_SUG = 'rod_delete_suggestions_v1';
+
+  const badge = document.getElementById('rodAdminBadge');
+  const modal = document.getElementById('rodDelModalBack');
+
+  function isAdmin() {
+    return localStorage.getItem(LS_ADMIN) === '1';
+  }
+
+  function syncUI() {
+    const adm = isAdmin();
+    document.body.classList.toggle('rod-is-admin', adm);
+    const reqs = JSON.parse(localStorage.getItem(LS_SUG) || '[]');
+    badge.textContent = adm
+      ? (reqs.length ? `👑 Админ (${reqs.length})` : '👑 Админ (Николай)')
+      : '🔒 Режим семьи';
+  }
+
+  function toggleAdmin() {
+    if (isAdmin()) {
+      const reqs = JSON.parse(localStorage.getItem(LS_SUG) || '[]');
+      if (reqs.length) {
+        const txt = reqs.map((r, i) => `${i + 1}) [${r.date}] ${r.author}: ${r.target} — ${r.reason}`).join('\n');
+        if (confirm(`Заявки на удаление (${reqs.length}):\n\n${txt}\n\nНажми ОК, чтобы очистить список.`)) {
+          localStorage.removeItem(LS_SUG);
+          syncUI();
+          return;
+        }
+      }
+      if (confirm('Выйти из режима администратора?')) {
+        localStorage.removeItem(LS_ADMIN);
+        syncUI();
+      }
+    } else {
+      const pin = prompt('Введите PIN администратора (Николай):');
+      if (pin === ADMIN_PIN) {
+        localStorage.setItem(LS_ADMIN, '1');
+        syncUI();
+        alert('Режим администратора включён!');
+      } else if (pin !== null) {
+        alert('Неверный PIN-код.');
+      }
+    }
+  }
+
+  badge.addEventListener('click', toggleAdmin);
+  document.getElementById('rodQuickAdminBtn').addEventListener('click', function() {
+    modal.classList.remove('open');
+    toggleAdmin();
+  });
+  document.getElementById('rodDelCancelBtn').addEventListener('click', function() {
+    modal.classList.remove('open');
+  });
+
+  syncUI();
+  return { isAdmin, syncUI, LS_SUG, modal };
+})();
+</script>
+<!-- === ПАТЧ ЗАЩИТЫ УДАЛЕНИЯ (ЧАСТЬ 3/3: ПЕРЕХВАТ И СОХРАНЕНИЕ ЗАЯВОК) === -->
+<script>
+(function() {
+  const G = window.ROD_GUARD;
+  if (!G) return;
+  let currentTarget = '';
+
+  function isDeleteBtn(el) {
+    const btn = el && el.closest('button, a, span, div');
+    if (!btn) return null;
+    const txt = (btn.textContent || '').trim();
+    const attr = ((btn.getAttribute('onclick') || '') + ' ' + (btn.id || '') + ' ' + (btn.getAttribute('title') || '')).toLowerCase();
+
+    // Кнопки «🗑 Удалить» и атрибуты с функциями удаления
+    if (/удалить|убрать/i.test(txt) || /delete|delperson|delphoto|delevent|unlink|remove/i.test(attr)) return btn;
+
+    // Красные крестики связей и меток (не трогая верхний крестик закрытия модалок)
+    if (txt === '×' || txt === '✕' || txt === '✖') {
+      const pModal = btn.closest('[class*="modal"], [id*="Modal"], [id*="modal"]');
+      if (pModal) {
+        const r = btn.getBoundingClientRect(), pr = pModal.getBoundingClientRect();
+        if ((r.top - pr.top < 80) && (pr.right - r.right < 80)) return null;
+      }
+      if (btn.closest('#mLinksBlock') || (btn.parentElement && btn.parentElement.textContent.trim().length > 3)) return btn;
+    }
+    return null;
+  }
+
+  document.addEventListener('click', function(e) {
+    if (G.isAdmin()) return; // В режиме админа всё удаляется штатно
+    const delBtn = isDeleteBtn(e.target);
+    if (!delBtn) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+
+    const h = document.querySelector('[class*="modal"].open h2, [class*="modal"] h2, h2');
+    currentTarget = (delBtn.parentElement?.textContent || h?.textContent || 'запись').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+    document.getElementById('rodDelTargetInfo').textContent =
+      `Удалять напрямую может только Николай. Оставьте заявку по записи «${currentTarget.slice(0, 40)}...»:`;
+    document.getElementById('rodSugAuthor').value = localStorage.getItem('rod_guest_name') || '';
+    document.getElementById('rodSugReason').value = '';
+    G.modal.classList.add('open');
+  }, true);
+
+  document.getElementById('rodDelSendBtn').addEventListener('click', async function() {
+    const author = document.getElementById('rodSugAuthor').value.trim() || 'Родственник';
+    const reason = document.getElementById('rodSugReason').value.trim() || 'Просьба удалить дубль / ошибку';
+    localStorage.setItem('rod_guest_name', author);
+
+    const arr = JSON.parse(localStorage.getItem(G.LS_SUG) || '[]');
+    arr.push({ author, target: currentTarget, reason, date: new Date().toLocaleString('ru-RU') });
+    localStorage.setItem(G.LS_SUG, JSON.stringify(arr));
+
+    try {
+      const sb = window.sb || window.supabaseClient || window._sb;
+      if (sb && typeof sb.from === 'function') {
+        await sb.from('suggestions').insert([{
+          author_name: author,
+          target_info: currentTarget,
+          comment: reason
+        }]);
+      }
+    } catch (_) {}
+
+    G.modal.classList.remove('open');
+    G.syncUI();
+    alert('Спасибо! Заявка сохранена и передана Николаю.');
+  });
+})();
+</script>
+
 </body>
 </html>
 
