@@ -5266,6 +5266,354 @@ window.ROD_BZ_STAGE = (function() {
   window.addEventListener('resize', renderSmoothLinks);
 })();
 </script>
+<!-- === МОБИЛЬНАЯ ВЁРСТКА И ПАНЕЛЬ mBar (ЧАСТЬ 1/3: АДАПТИВНЫЕ СТИЛИ) === -->
+<style>
+  #rodMobileBar { display: none; }
+
+  @media (max-width: 768px) {
+    html, body {
+      overflow-x: hidden !important;
+      padding-bottom: 74px !important; /* место под нижний mBar */
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 1) Компактная верхняя шапка без каши из кнопок */
+    header, .header, .top-bar {
+      padding: 8px 10px !important;
+      gap: 6px !important;
+    }
+    button, .btn {
+      font-size: 12.5px !important;
+    }
+    #rodFbBtn, #newsBtn {
+      padding: 5px 9px !important;
+      font-size: 12px !important;
+      margin: 2px !important;
+    }
+
+    /* 2) Горизонтальная прокрутка фильтров линий и подрежимов схемы одним пальцем (без переноса в 3 этажа) */
+    .tabs, .filters, .sub-tabs, .rod-scroll-row {
+      display: flex !important;
+      flex-wrap: nowrap !important;
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      gap: 6px !important;
+      padding-bottom: 4px !important;
+    }
+    .tabs::-webkit-scrollbar, .filters::-webkit-scrollbar, .rod-scroll-row::-webkit-scrollbar {
+      display: none;
+    }
+    .tabs > *, .filters > *, .rod-scroll-row > * {
+      flex: 0 0 auto !important;
+      white-space: nowrap !important;
+    }
+
+    /* 3) Инпуты 16px, чтобы iPhone / Android НЕ зумил экран при вводе текста! */
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+
+    /* 4) Модальные окна и анкеты — удобный мобильный лист во весь экран */
+    [id*="Modal"] > div,
+    [class*="modal"] > div:not(.rod-pin):not(.face-pin),
+    .rod-fb-card,
+    .rod-news-card,
+    .rod-del-box {
+      width: 100% !important;
+      max-width: 100vw !important;
+      max-height: 90vh !important;
+      margin: 0 !important;
+      border-radius: 18px 18px 12px 12px !important;
+      padding: 14px !important;
+      box-sizing: border-box !important;
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+    }
+
+    /* Сетка фото внутри анкеты — строго по 2 аккуратных кадра в ряд на телефоне */
+    img.rod-smart-thumb {
+      min-height: 110px !important;
+      max-height: 145px !important;
+    }
+    img.rod-strip-thumb {
+      width: 112px !important;
+      min-width: 112px !important;
+      max-width: 112px !important;
+      height: 112px !important;
+      min-height: 112px !important;
+      max-height: 112px !important;
+      flex: 0 0 112px !important;
+    }
+
+    /* Поднимаем плавающую панель дублей выше mBar */
+    #rodDupToolbar {
+      bottom: 74px !important;
+      left: 8px !important;
+      right: 8px !important;
+      justify-content: space-between;
+    }
+
+    /* 5) Нижняя фиксированная навигация mBar (как в нативном приложении) */
+    #rodMobileBar {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      height: 62px;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      background: rgba(15, 16, 21, 0.96);
+      border-top: 1px solid rgba(212, 175, 55, 0.35);
+      backdrop-filter: blur(12px);
+      z-index: 9990;
+      box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.75);
+    }
+    .rod-mbar-btn {
+      background: transparent;
+      border: none;
+      color: #9ca3af;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 4px 2px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: color 0.18s, transform 0.12s;
+    }
+    .rod-mbar-btn:active { transform: scale(0.93); }
+    .rod-mbar-btn .ico { font-size: 19px; line-height: 1; }
+    .rod-mbar-btn .lbl { font-size: 10.5px; font-weight: 600; letter-spacing: 0.2px; }
+    .rod-mbar-btn.active {
+      color: #ffd700;
+    }
+    .rod-mbar-btn.center-add .ico {
+      background: linear-gradient(145deg, #f5d061, #c99a2e);
+      color: #111;
+      width: 34px; height: 34px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 800;
+      box-shadow: 0 3px 10px rgba(212, 175, 55, 0.45);
+    }
+  }
+</style>
+<!-- === МОБИЛЬНАЯ ВЁРСТКА И ПАНЕЛЬ mBar (ЧАСТЬ 2/3: НАВИГАЦИЯ В ОДИН ПАЛЕЦ) === -->
+<nav id="rodMobileBar" aria-label="Мобильное меню">
+  <button type="button" class="rod-mbar-btn active" data-mtab="Древо рода">
+    <span class="ico">📖</span>
+    <span class="lbl">Древо</span>
+  </button>
+  <button type="button" class="rod-mbar-btn" data-mtab="Фото и сканы">
+    <span class="ico">🖼</span>
+    <span class="lbl">Фото</span>
+  </button>
+  <button type="button" class="rod-mbar-btn center-add" id="rodMbarAddBtn" title="Добавить человека">
+    <span class="ico">＋</span>
+    <span class="lbl">Предок</span>
+  </button>
+  <button type="button" class="rod-mbar-btn" data-mtab="Схема">
+    <span class="ico">🌳</span>
+    <span class="lbl">Схема</span>
+  </button>
+  <button type="button" class="rod-mbar-btn" id="rodMbarFbBtn">
+    <span class="ico">💬</span>
+    <span class="lbl">Связь</span>
+  </button>
+</nav>
+
+<script>
+(function() {
+  const bar = document.getElementById('rodMobileBar');
+  if (!bar) return;
+
+  // Ищем штатную кнопку верхней вкладки по тексту («Древо рода», «Фото и сканы», «Схема»)
+  function findTopTab(keyword) {
+    const candidates = [...document.querySelectorAll('button, a, div[onclick], span[onclick]')];
+    return candidates.find(el => {
+      if (el.closest('#rodMobileBar, [id*="Modal"], [class*="modal"]')) return false;
+      const t = (el.textContent || '').trim();
+      return t.length < 28 && t.includes(keyword);
+    });
+  }
+
+  // Переключение основных разделов с нижней панели
+  bar.querySelectorAll('.rod-mbar-btn[data-mtab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetName = btn.dataset.mtab;
+      const origTab = findTopTab(targetName);
+      if (origTab) origTab.click();
+
+      bar.querySelectorAll('.rod-mbar-btn[data-mtab]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  // Центральная золотая кнопка «＋ Предок»
+  document.getElementById('rodMbarAddBtn').addEventListener('click', () => {
+    const addBtn = [...document.querySelectorAll('button')].find(b =>
+      !b.closest('#rodMobileBar') && /Предок|Добавить/i.test(b.textContent || '')
+    );
+    if (addBtn) addBtn.click();
+  });
+
+  // Правая кнопка «💬 Связь» (открывает обратную связь у родни или Входящие у тебя)
+  document.getElementById('rodMbarFbBtn').addEventListener('click', () => {
+    const fbBtn = document.getElementById('rodFbBtn');
+    if (fbBtn) fbBtn.click();
+  });
+
+  // Если переключили вкладку сверху вручную — подсвечиваем нужную иконку снизу
+  document.addEventListener('click', e => {
+    const topEl = e.target.closest('button, div[onclick]');
+    if (!topEl || topEl.closest('#rodMobileBar')) return;
+    const txt = (topEl.textContent || '').trim();
+    bar.querySelectorAll('.rod-mbar-btn[data-mtab]').forEach(b => {
+      if (txt.includes(b.dataset.mtab)) {
+        bar.querySelectorAll('.rod-mbar-btn[data-mtab]').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+      }
+    });
+  });
+})();
+</script>
+<!-- === МОБИЛЬНАЯ ВЁРСТКА И ПАНЕЛЬ mBar (ЧАСТЬ 3/3: СВАЙП И ЗУМ СХЕМЫ НА ТЕЛЕФОНЕ) === -->
+<style>
+  #rodMobZoomBox { display: none; }
+
+  @media (max-width: 768px) {
+    /* Контейнер схемы на телефоне — свободное перетаскивание пальцем во все стороны */
+    .rod-mobile-pan-wrap {
+      overflow: auto !important;
+      -webkit-overflow-scrolling: touch !important;
+      touch-action: pan-x pan-y pinch-zoom !important;
+      max-width: 100vw !important;
+    }
+
+    #rodMobZoomBox {
+      position: fixed;
+      right: 12px;
+      bottom: 76px;
+      z-index: 9986;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #rodMobZoomBox.show { display: flex; }
+
+    .rod-mzoom-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(212, 175, 55, 0.45);
+      background: rgba(18, 19, 25, 0.92);
+      color: #ffd700;
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.65);
+      backdrop-filter: blur(6px);
+      cursor: pointer;
+    }
+    .rod-mzoom-btn:active { transform: scale(0.92); }
+  }
+</style>
+
+<div id="rodMobZoomBox">
+  <button type="button" class="rod-mzoom-btn" id="rodZoomInBtn" title="Приблизить схему">＋</button>
+  <button type="button" class="rod-mzoom-btn" id="rodZoomOutBtn" title="Отдалить всю схему">－</button>
+  <button type="button" class="rod-mzoom-btn" id="rodZoomFitBtn" title="Вписать по центру" style="font-size:13px">🎯</button>
+</div>
+
+<script>
+(function() {
+  if (window.innerWidth > 768 && !('ontouchstart' in window)) return;
+
+  const zoomBox = document.getElementById('rodMobZoomBox');
+  let curScale = 0.78; // На телефоне чуть отдаляем схему по умолчанию, чтобы сразу видеть поколение!
+
+  function findActiveTreeStage() {
+    // Ищем большой холст схемы (SVG или широкий контейнер графа), который сейчас видим на экране
+    const svgs = [...document.querySelectorAll('svg:not(.rod-bezier-overlay)')];
+    for (const s of svgs) {
+      if (s.offsetWidth > 260 && s.offsetHeight > 180 && s.querySelectorAll('rect, circle, path').length > 4) {
+        return s.parentElement || s;
+      }
+    }
+    if (window.ROD_BZ_STAGE && typeof window.ROD_BZ_STAGE.prepareNodes === 'function') {
+      const r = window.ROD_BZ_STAGE.prepareNodes();
+      if (r && r.stage && r.stage.offsetHeight > 150) return r.stage;
+    }
+    return null;
+  }
+
+  function applyScale(stage, scale) {
+    const inner = stage.querySelector('svg:not(.rod-bezier-overlay)') || stage.firstElementChild;
+    if (!inner) return;
+    curScale = Math.max(0.4, Math.min(1.35, scale));
+    inner.style.transformOrigin = 'top left';
+    inner.style.transform = `scale(${curScale})`;
+  }
+
+  function centerStageScroll(stage) {
+    if (!stage || stage.dataset.rodMobCentered === '1') return;
+    if (stage.scrollWidth > stage.clientWidth + 40) {
+      stage.scrollLeft = Math.round((stage.scrollWidth - stage.clientWidth) / 2);
+      stage.dataset.rodMobCentered = '1';
+    }
+  }
+
+  function syncMobileTree() {
+    if (window.innerWidth > 768) {
+      zoomBox.classList.remove('show');
+      return;
+    }
+
+    // Делаем длинные ряды кнопок («Интерактивный граф / Чертёж SVG / Веер» и фильтры родов) плавно прокручиваемыми в 1 строку
+    document.querySelectorAll('div').forEach(div => {
+      if (div.dataset.rodRowChecked === '1') return;
+      const btns = [...div.querySelectorAll(':scope > button')];
+      if (btns.length >= 3 && div.offsetHeight > 72 && !div.closest('[id*="Modal"], [class*="modal"], #rodMobileBar')) {
+        div.classList.add('rod-scroll-row');
+      }
+      div.dataset.rodRowChecked = '1';
+    });
+
+    const stage = findActiveTreeStage();
+    if (stage && stage.offsetHeight > 150) {
+      stage.classList.add('rod-mobile-pan-wrap');
+      zoomBox.classList.add('show');
+      centerStageScroll(stage);
+    } else {
+      zoomBox.classList.remove('show');
+    }
+  }
+
+  document.getElementById('rodZoomInBtn').addEventListener('click', () => {
+    const st = findActiveTreeStage();
+    if (st) applyScale(st, curScale + 0.14);
+  });
+
+  document.getElementById('rodZoomOutBtn').addEventListener('click', () => {
+    const st = findActiveTreeStage();
+    if (st) applyScale(st, curScale - 0.14);
+  });
+
+  document.getElementById('rodZoomFitBtn').addEventListener('click', () => {
+    const st = findActiveTreeStage();
+    if (!st) return;
+    applyScale(st, 0.72);
+    st.dataset.rodMobCentered = '0';
+    centerStageScroll(st);
+  });
+
+  setInterval(syncMobileTree, 800);
+})();
+</script>
 
 </body>
 </html>
