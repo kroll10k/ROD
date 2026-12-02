@@ -2786,6 +2786,171 @@ setInterval(() => {
   normalizeFamilyLinks();
 })();
 </script>
+      <script>
+(() => {
+  const BACK = { spouse: "spouse", parent: "child", child: "parent", sibling: "sibling" };
+
+  function getLinks(person) {
+    const out = [];
+    const seen = new Set();
+    const stories = Array.isArray(person?.stories) ? person.stories : [];
+    const meta = stories.find(s => s && s.type === "meta");
+    const raw = Array.isArray(meta?.links) ? meta.links : [];
+    raw.forEach(l => {
+      if (!l || !l.id || !l.role) return;
+      const key = `${l.role}:${l.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ role: l.role, id: String(l.id) });
+    });
+    return out;
+  }
+
+  function buildGraph() {
+    const list = (typeof persons !== "undefined" && Array.isArray(persons)) ? persons : [];
+    const byId = new Map(list.map(p => [String(p.id), p]));
+    const adj = new Map(list.map(p => [String(p.id), []]));
+
+    const addEdge = (a, b, type, label) => {
+      if (!byId.has(a) || !byId.has(b) || a === b) return;
+      const arr = adj.get(a);
+      if (!arr.some(e => e.to === b && e.type === type)) {
+        arr.push({ to: b, type, label });
+      }
+    };
+
+    list.forEach(p => {
+      const id = String(p.id);
+      getLinks(p).forEach(lk => {
+        const back = BACK[lk.role];
+        if (lk.role === "spouse") {
+          addEdge(id, lk.id, "spouse", "супруг(а)");
+          addEdge(lk.id, id, "spouse", "супруг(а)");
+        } else if (lk.role === "parent") {
+          addEdge(id, lk.id, "up", "родитель");
+          if (back) addEdge(lk.id, id, "down", "ребёнок");
+        } else if (lk.role === "child") {
+          addEdge(id, lk.id, "down", "ребёнок");
+          if (back) addEdge(lk.id, id, "up", "родитель");
+        } else if (lk.role === "sibling") {
+          addEdge(id, lk.id, "side", "брат/сестра");
+          addEdge(lk.id, id, "side", "брат/сестра");
+        }
+      });
+    });
+
+    return { byId, adj };
+  }
+
+  function nameKinship(path) {
+    if (!path.length) return "Этот же человек";
+    const steps = path.map(s => s.type);
+    const sig = steps.join(">");
+
+    if (sig === "spouse") return "Супруг / супруга";
+    if (sig === "up") return "Родитель (мать / отец)";
+    if (sig === "down") return "Ребёнок (сын / дочь)";
+    if (sig === "side") return "Родной брат / сестра";
+    if (sig === "up>up") return "Дедушка / бабушка";
+    if (sig === "down>down") return "Внук / внучка";
+    if (sig === "up>up>up") return "Прадедушка / прабабушка";
+    if (sig === "down>down>down") return "Правнук / правнучка";
+    if (sig === "up>side") return "Дядя / тётя";
+    if (sig === "up>up>side") return "Двоюродный дедушка / бабушка";
+    if (sig === "up>side>down") return "Двоюродный брат / сестра";
+    if (sig === "side>down") return "Племянник / племянница";
+    if (sig === "up>spouse") return "Неродной родитель (супруг родителя)";
+    if (sig === "spouse>up") return "Свёкор / свекровь / тесть / тёща";
+    if (sig === "spouse>down") return "Пасынок / падчерица";
+    if (sig === "down>spouse") return "Зять / сноха";
+
+    const ups = steps.filter(t => t === "up").length;
+    const downs = steps.filter(t => t === "down").length;
+    if (ups && !downs) return `Прямой предок (${ups} шаг. вверх)`;
+    if (downs && !ups) return `Прямой потомок (${downs} шаг. вниз)`;
+    return `Родственник (${path.map(p => p.label).join(" → ")})`;
+  }
+
+  function findKinship(fromId, toId) {
+    const { byId, adj } = buildGraph();
+    const s = String(fromId);
+    const t = String(toId);
+    if (!byId.has(s) || !byId.has(t)) return null;
+    if (s === t) return { title: "Этот же человек", path: [] };
+
+    const q = [{ id: s, path: [] }];
+    const visited = new Set([s]);
+
+    while (q.length) {
+      const cur = q.shift();
+      for (const edge of (adj.get(cur.id) || [])) {
+        if (visited.has(edge.to)) continue;
+        const nextPath = [...cur.path, { from: cur.id, to: edge.to, type: edge.type, label: edge.label }];
+        if (edge.to === t) {
+          return { title: nameKinship(nextPath), path: nextPath };
+        }
+        visited.add(edge.to);
+        q.push({ id: edge.to, path: nextPath });
+      }
+    }
+    return { title: "Прямая связь в графе не найдена", path: [] };
+  }
+
+  function mountKinshipBox() {
+    const list = (typeof persons !== "undefined" && Array.isArray(persons)) ? persons : [];
+    if (!list.length || document.getElementById("k-kin-box")) return;
+
+    const host = document.querySelector(".container") || document.body;
+    const box = document.createElement("div");
+    box.id = "k-kin-box";
+    box.style.cssText = "margin:14px 0;padding:12px;border:1px solid #2e3340;border-radius:10px;background:#14171f;color:#e5e7eb;display:flex;flex-wrap:wrap;gap:8px;align-items:center";
+
+    const opts = list
+      .slice()
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ru"))
+      .map(p => `<option value="${String(p.id).replace(/"/g, "&quot;")}">${String(p.name || p.id)}</option>`)
+      .join("");
+
+    box.innerHTML = `
+      <span style="font-weight:700;color:#d4af37">🧮 Родство:</span>
+      <select id="k-kin-a" style="padding:6px 8px;border-radius:7px;background:#0e1016;color:#fff;border:1px solid #353b4a">${opts}</select>
+      <span>↔</span>
+      <select id="k-kin-b" style="padding:6px 8px;border-radius:7px;background:#0e1016;color:#fff;border:1px solid #353b4a">${opts}</select>
+      <button type="button" id="k-kin-go" style="padding:6px 12px;border-radius:7px;border:none;background:#d4af37;color:#111;font-weight:700;cursor:pointer">Посчитать</button>
+      <span id="k-kin-out" style="font-size:13px;color:#cbd5e1"></span>
+    `;
+
+    host.appendChild(box);
+
+    const selA = box.querySelector("#k-kin-a");
+    const selB = box.querySelector("#k-kin-b");
+    const out = box.querySelector("#k-kin-out");
+    if (list[1]) selB.selectedIndex = 1;
+
+    const run = () => {
+      const res = findKinship(selA.value, selB.value);
+      if (!res) return;
+      const chain = res.path
+        .map(step => `${byName(step.from)} —(${step.label})→ ${byName(step.to)}`)
+        .join(" | ");
+      out.innerHTML = `<b style="color:#fff">${res.title}</b>${chain ? ` <span style="opacity:.75">(${chain})</span>` : ""}`;
+    };
+
+    function byName(id) {
+      const p = list.find(x => String(x.id) === String(id));
+      return p ? p.name : id;
+    }
+
+    box.querySelector("#k-kin-go").addEventListener("click", run);
+    selA.addEventListener("change", run);
+    selB.addEventListener("change", run);
+    run();
+  }
+
+  window.kFindKinship = findKinship;
+  setInterval(mountKinshipBox, 600);
+})();
+</script>
 </body>
 </html>
 
