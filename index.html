@@ -3240,6 +3240,48 @@ window.ROD_GUARD = (function() {
   });
 })();
 </script>
+<!-- === МОСТИК С РОДНОЙ АДМИНКОЙ ШАПКИ (PIN 7777) === -->
+<script>
+(function() {
+  // Убираем дублирующий нижний значок — работаем через родную кнопку в шапке
+  const b = document.getElementById('rodAdminBadge');
+  if (b) b.style.display = 'none';
+
+  if (window.ROD_GUARD) {
+    // Синхронизируем проверку с родным window.isAdmin / rod_admin
+    window.ROD_GUARD.isAdmin = function() {
+      return Boolean(window.isAdmin || localStorage.getItem('rod_admin') === '1');
+    };
+    document.body.classList.toggle('rod-is-admin', window.ROD_GUARD.isAdmin());
+  }
+
+  // Кнопка «Я админ» внутри окна заявки тоже проверяет родной 7777 и перезагружает права
+  const qBtn = document.getElementById('rodQuickAdminBtn');
+  if (qBtn) {
+    const newBtn = qBtn.cloneNode(true);
+    qBtn.replaceWith(newBtn);
+    newBtn.addEventListener('click', function() {
+      const p = prompt('Введите PIN Админа (Николай):');
+      if (p === '7777') {
+        localStorage.setItem('rod_admin', '1');
+        localStorage.setItem('rod_user', 'Николай');
+        location.reload();
+      } else if (p !== null) {
+        alert('Неверный PIN.');
+      }
+    });
+  }
+
+  // Подхватываем имя гостя из шапки (rod_user), чтобы родне не вводить его дважды
+  document.addEventListener('click', function() {
+    const inp = document.getElementById('rodSugAuthor');
+    const u = localStorage.getItem('rod_user');
+    if (inp && !inp.value && u && u !== 'Гость' && u !== '1923') {
+      inp.value = u;
+    }
+  });
+})();
+</script>
 
 </body>
 </html>
