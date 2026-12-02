@@ -3771,6 +3771,411 @@ window.ROD_PHOTO_CORE = (function() {
   setInterval(decoratePhotos, 900);
 })();
 </script>
+<!-- === ОБЛАГОРАЖИВАНИЕ SVG-ДРЕВА (ЧАСТЬ 1/3: СТИЛИ ВЕТВЕЙ И ПОДСВЕТКИ) === -->
+<style>
+  svg path.rod-smooth-link {
+    fill: none !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
+    transition: opacity 0.22s ease, stroke-width 0.22s ease, filter 0.22s ease;
+  }
+  /* Режим фокуса: когда навели на человека, чужие линии мягко гаснут, а его ветка светится */
+  svg.rod-tree-focus path.rod-smooth-link:not(.rod-link-active),
+  svg.rod-tree-focus line:not(.rod-link-active) {
+    opacity: 0.14 !important;
+  }
+  svg.rod-tree-focus g.rod-person-node:not(.rod-node-active) {
+    opacity: 0.38 !important;
+    transition: opacity 0.22s ease;
+  }
+  svg path.rod-link-active,
+  svg line.rod-link-active {
+    opacity: 1 !important;
+    stroke-width: 3.2px !important;
+    filter: drop-shadow(0 0 6px rgba(245, 208, 97, 0.65));
+  }
+  g.rod-person-node {
+    cursor: pointer;
+    transition: opacity 0.22s ease, filter 0.2s ease;
+  }
+  g.rod-person-node.rod-node-active rect {
+    stroke: #ffd700 !important;
+    stroke-width: 2.2px !important;
+    filter: drop-shadow(0 0 12px rgba(255, 215, 0, 0.45));
+  }
+  .rod-svg-initials {
+    font-family: system-ui, -apple-system, sans-serif;
+    font-weight: 700;
+    fill: #f5d061;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+    user-select: none;
+  }
+</style>
+<!-- === ОБЛАГОРАЖИВАНИЕ SVG-ДРЕВА (ЧАСТЬ 2/3: ПОРТРЕТЫ И МЕДАЛЬОНЫ ВМЕСТО КОРОН) === -->
+<script>
+window.ROD_TREE_BEAUTIFY = (function() {
+  function normTokens(str) {
+    return (str || '')
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/[^а-яa-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length > 1 && !['вероятный', 'прадед', 'род', 'колено'].includes(w));
+  }
+
+  function samePerson(nameA, nameB) {
+    const a = normTokens(nameA);
+    const b = normTokens(nameB);
+    if (a.length < 2 || b.length < 2) return false;
+    let hits = 0;
+    for (const w of a) if (b.includes(w)) hits++;
+    return hits >= Math.min(a.length, b.length, 2) && (hits >= 2);
+  }
+
+  // Ищем портрет человека в объектах персон или в одиночных/размеченных фото базы
+  function buildPhotoMap() {
+    const records = [];
+    const photos = [];
+
+    function scanObj(obj) {
+      if (!obj || typeof obj !== 'object') return;
+      if (Array.isArray(obj)) {
+        obj.forEach(item => {
+          if (!item || typeof item !== 'object') return;
+          const fio = item.fio || item.name || item.fullName || item.title || '';
+          const ava = item.photo || item.avatar || item.img || item.photo_url || '';
+          if (fio && ava && (item.birth || item.gen !== undefined || item.gender || item.line)) {
+            records.push({ fio, url: ava });
+          } else if (ava || item.url || item.src || item.data) {
+            photos.push(item);
+          }
+        });
+      }
+    }
+
+    for (const k of Object.keys(window)) {
+      try {
+        const v = window[k];
+        if (Array.isArray(v)) scanObj(v);
+        else if (v && typeof v === 'object' && v !== window && v !== document) {
+          for (const sub of Object.keys(v)) if (Array.isArray(v[sub])) scanObj(v[sub]);
+        }
+      } catch (_) {}
+    }
+
+    for (let i = 0; i < localStorage.length; i++) {
+      try {
+        const raw = localStorage.getItem(localStorage.key(i));
+        if (!raw || (raw[0] !== '{' && raw[0] !== '[')) continue;
+        const p = JSON.parse(raw);
+        if (Array.isArray(p)) scanObj(p);
+        else if (p && typeof p === 'object') {
+          for (const sub of Object.keys(p)) if (Array.isArray(p[sub])) scanObj(p[sub]);
+        }
+      } catch (_) {}
+    }
+
+    return function findAvatarFor(fullName) {
+      for (const r of records) {
+        if (samePerson(fullName, r.fio)) return { url: r.url, x: 50, y: 35 };
+      }
+      // Ищем среди фотоархива (предпочитаем одиночные портреты, затем групповые с координатами точки!)
+      let best = null;
+      for (const ph of photos) {
+        const url = ph.url || ph.src || ph.img || ph.data || ph.photo_url;
+        if (!url) continue;
+        const tags = ph.tags || ph.marks || ph.faces || ph.people || [];
+        if (Array.isArray(tags)) {
+          for (const t of tags) {
+            const tName = typeof t === 'string' ? t : (t.name || t.fio || t.person || '');
+            if (samePerson(fullName, tName)) {
+              const cand = {
+                url,
+                x: typeof t.x === 'number' ? t.x : 50,
+                y: typeof t.y === 'number' ? t.y : 35,
+                count: tags.length
+              };
+              if (!best || cand.count < best.count) best = cand;
+            }
+          }
+        }
+      }
+      return best;
+    };
+  }
+
+  function makeInitials(texts) {
+    const words = texts.join(' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '•';
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    // Берём первую букву имени и первую букву фамилии (последнего слова)
+    return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+  }
+
+  function upgradeMedallions(svg) {
+    const SVG_NS = 'http://w3.org';
+    let defs = svg.querySelector('defs.rod-ava-defs');
+    if (!defs) {
+      defs = document.createElementNS(SVG_NS, 'defs');
+      defs.setAttribute('class', 'rod-ava-defs');
+      svg.insertBefore(defs, svg.firstChild);
+    }
+
+    const getAvatar = buildPhotoMap();
+    let uid = 0;
+
+    svg.querySelectorAll('g').forEach(g => {
+      const rect = g.querySelector(':scope > rect');
+      const circle = g.querySelector(':scope > circle');
+      if (!rect || !circle) return;
+
+      const r = parseFloat(circle.getAttribute('r') || '0');
+      if (r < 14) return; // маленькие зелёные узелки брака не трогаем!
+
+      g.classList.add('rod-person-node');
+      if (g.dataset.rodMedallionDone === '1') return;
+      g.dataset.rodMedallionDone = '1';
+
+      const cx = parseFloat(circle.getAttribute('cx') || '0');
+      const cy = parseFloat(circle.getAttribute('cy') || '0');
+
+      // Собираем ФИО из текстовых строк внутри плашки
+      const tNodes = [...g.querySelectorAll('text')];
+      const nameParts = [];
+      tNodes.forEach(t => {
+        const ty = parseFloat(t.getAttribute('y') || '0');
+        const str = (t.textContent || '').trim();
+        // Прячем эмодзи корон/веточек, лежащие внутри круга
+        if (Math.abs(ty - cy) < r * 0.85 && str.length <= 3) {
+          t.style.display = 'none';
+        } else if (str) {
+          nameParts.push(str);
+        }
+      });
+
+      const fullName = nameParts.join(' ').trim();
+      g.dataset.personName = fullName;
+
+      // Благородный тёмный фон круга с тонкой золотой/фиолетовой обводкой вместо кричащего жёлтого пятна
+      const oldStroke = circle.getAttribute('stroke') || '#d4af37';
+      circle.setAttribute('fill', '#1b1d26');
+      circle.setAttribute('stroke', oldStroke === 'none' ? '#d4af37' : oldStroke);
+      circle.setAttribute('stroke-width', '2');
+
+      const ava = getAvatar(fullName);
+      if (ava && ava.url) {
+        uid++;
+        const clipId = 'rod_clip_' + uid + '_' + Math.floor(Math.random() * 9999);
+        const cp = document.createElementNS(SVG_NS, 'clipPath');
+        cp.setAttribute('id', clipId);
+        const cc = document.createElementNS(SVG_NS, 'circle');
+        cc.setAttribute('cx', cx);
+        cc.setAttribute('cy', cy);
+        cc.setAttribute('r', r - 1.5);
+        cp.appendChild(cc);
+        defs.appendChild(cp);
+
+        const img = document.createElementNS(SVG_NS, 'image');
+        img.setAttribute('href', ava.url);
+        img.setAttribute('x', cx - r);
+        img.setAttribute('y', cy - r);
+        img.setAttribute('width', r * 2);
+        img.setAttribute('height', r * 2);
+        img.setAttribute('preserveAspectRatio', 'xMidYMin slice');
+        img.setAttribute('clip-path', `url(#${clipId})`);
+        img.style.pointerEvents = 'none';
+        circle.insertAdjacentElement('afterend', img);
+      } else {
+        const ini = document.createElementNS(SVG_NS, 'text');
+        ini.setAttribute('x', cx);
+        ini.setAttribute('y', cy + r * 0.16);
+        ini.setAttribute('text-anchor', 'middle');
+        ini.setAttribute('font-size', Math.round(r * 0.62));
+        ini.setAttribute('class', 'rod-svg-initials');
+        ini.textContent = makeInitials(nameParts);
+        circle.insertAdjacentElement('afterend', ini);
+      }
+    });
+  }
+
+  return { upgradeMedallions };
+})();
+</script>
+<!-- === ОБЛАГОРАЖИВАНИЕ SVG-ДРЕВА (ЧАСТЬ 3/3: СКРУГЛЕНИЕ ВЕТВЕЙ И ПОДСВЕТКА СВЯЗЕЙ) === -->
+<script>
+(function() {
+  const B = window.ROD_TREE_BEAUTIFY || window.ROD_TREE_AVATARS;
+
+  // Скругляем острые 90-градусные ступеньки (M x y L x y L x y) в плавные изгибы с радиусом R
+  function roundRightAngles(d, radius) {
+    if (!d || /[CQAS]/i.test(d)) return d; // уже плавная кривая — не трогаем
+    const parts = d.trim().split(/(?=[ML])/i);
+    if (parts.length < 3) return d;
+
+    const pts = [];
+    for (const p of parts) {
+      const m = p.match(/([ML])\s*(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/i);
+      if (!m) return d;
+      pts.push({ cmd: m[1].toUpperCase(), x: parseFloat(m[2]), y: parseFloat(m[3]) });
+    }
+
+    // Проверяем, что это одиночная непрерывная ломаная (один M в начале и дальше только L)
+    if (pts[0].cmd !== 'M' || pts.slice(1).some(pt => pt.cmd !== 'L')) return d;
+
+    let out = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const prev = pts[i - 1];
+      const curr = pts[i];
+      const next = pts[i + 1];
+
+      const dx1 = curr.x - prev.x, dy1 = curr.y - prev.y;
+      const dx2 = next.x - curr.x, dy2 = next.y - curr.y;
+      const len1 = Math.hypot(dx1, dy1), len2 = Math.hypot(dx2, dy2);
+
+      if (len1 < 4 || len2 < 4) {
+        out += ` L ${curr.x} ${curr.y}`;
+        continue;
+      }
+
+      const r = Math.min(radius, len1 * 0.45, len2 * 0.45);
+      const sx = curr.x - (dx1 / len1) * r;
+      const sy = curr.y - (dy1 / len1) * r;
+      const ex = curr.x + (dx2 / len2) * r;
+      const ey = curr.y + (dy2 / len2) * r;
+
+      out += ` L ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${curr.x} ${curr.y} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    }
+    const last = pts[pts.length - 1];
+    out += ` L ${last.x} ${last.y}`;
+    return out;
+  }
+
+  // Находим начало и конец линии в локальных координатах SVG
+  function getEndpoints(el) {
+    if (el.tagName.toLowerCase() === 'line') {
+      return [
+        { x: parseFloat(el.getAttribute('x1') || '0'), y: parseFloat(el.getAttribute('y1') || '0') },
+        { x: parseFloat(el.getAttribute('x2') || '0'), y: parseFloat(el.getAttribute('y2') || '0') }
+      ];
+    }
+    const d = el.getAttribute('d') || '';
+    const nums = [...d.matchAll(/-?\d+(?:\.\d+)?/g)].map(m => parseFloat(m[0]));
+    if (nums.length >= 4) {
+      return [
+        { x: nums[0], y: nums[1] },
+        { x: nums[nums.length - 2], y: nums[nums.length - 1] }
+      ];
+    }
+    return [];
+  }
+
+  function getNodeBox(g) {
+    let tx = 0, ty = 0;
+    const tr = g.getAttribute('transform') || '';
+    const m = tr.match(/translate\(\s*(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)\s*\)/i);
+    if (m) { tx = parseFloat(m[1]); ty = parseFloat(m[2]); }
+
+    const rect = g.querySelector('rect');
+    const circle = g.querySelector('circle');
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+    if (rect) {
+      const rx = parseFloat(rect.getAttribute('x') || '0') + tx;
+      const ry = parseFloat(rect.getAttribute('y') || '0') + ty;
+      const rw = parseFloat(rect.getAttribute('width') || '0');
+      const rh = parseFloat(rect.getAttribute('height') || '0');
+      minX = Math.min(minX, rx - 14); minY = Math.min(minY, ry - 14);
+      maxX = Math.max(maxX, rx + rw + 14); maxY = Math.max(maxY, ry + rh + 14);
+    }
+    if (circle) {
+      const cx = parseFloat(circle.getAttribute('cx') || '0') + tx;
+      const cy = parseFloat(circle.getAttribute('cy') || '0') + ty;
+      const cr = parseFloat(circle.getAttribute('r') || '0') + 14;
+      minX = Math.min(minX, cx - cr); minY = Math.min(minY, cy - cr);
+      maxX = Math.max(maxX, cx + cr); maxY = Math.max(maxY, cy + cr);
+    }
+    return { g, minX, minY, maxX, maxY };
+  }
+
+  function ptInBox(pt, b) {
+    return pt.x >= b.minX && pt.x <= b.maxX && pt.y >= b.minY && pt.y <= b.maxY;
+  }
+
+  function enhanceAllTreeSvgs() {
+    document.querySelectorAll('svg').forEach(svg => {
+      // Обрабатываем только большую схему древа (пропускаем мелкие иконки кнопок)
+      if (svg.querySelectorAll('rect').length < 2) return;
+
+      // 1) Обновляем медальоны (портреты и инициалы)
+      if (B) {
+        if (typeof B.upgradeMedallions === 'function') B.upgradeMedallions(svg);
+        else if (typeof B.upgradeNodeMedallions === 'function') B.upgradeNodeMedallions(svg);
+      }
+
+      // 2) Скругляем прямые углы всех путей и выравниваем лестницу по высоте
+      const paths = [...svg.querySelectorAll('path')];
+      paths.forEach(p => {
+        p.classList.add('rod-smooth-link');
+        if (p.dataset.rodRounded !== '1') {
+          const origD = p.getAttribute('d') || '';
+          const smoothD = roundRightAngles(origD, 14);
+          if (smoothD !== origD) p.setAttribute('d', smoothD);
+          p.dataset.rodRounded = '1';
+        }
+      });
+
+      // 3) Навешиваем интерактивную подсветку родной ветки при наведении мышки
+      const nodeBoxes = [...svg.querySelectorAll('g.rod-person-node')].map(getNodeBox);
+      const allLinks = [...svg.querySelectorAll('path, line')];
+
+      nodeBoxes.forEach(box => {
+        if (box.g.dataset.rodHoverBound === '1') return;
+        box.g.dataset.rodHoverBound = '1';
+
+        box.g.addEventListener('mouseenter', () => {
+          svg.classList.add('rod-tree-focus');
+          box.g.classList.add('rod-node-active');
+
+          // Находим все линии, которые касаются карточки этого человека (и зелёного узелка его брака!)
+          const activePts = [];
+          allLinks.forEach(lnk => {
+            const eps = getEndpoints(lnk);
+            if (eps.some(pt => ptInBox(pt, box))) {
+              lnk.classList.add('rod-link-active');
+              eps.forEach(pt => activePts.push(pt));
+            }
+          });
+
+          // Вторым шагом подсвечиваем линии от узелка брака к детям и карточки связанных родных
+          allLinks.forEach(lnk => {
+            if (lnk.classList.contains('rod-link-active')) return;
+            const eps = getEndpoints(lnk);
+            if (eps.some(p1 => activePts.some(p2 => Math.hypot(p1.x - p2.x, p1.y - p2.y) < 16))) {
+              lnk.classList.add('rod-link-active');
+              eps.forEach(pt => activePts.push(pt));
+            }
+          });
+
+          nodeBoxes.forEach(other => {
+            if (activePts.some(pt => ptInBox(pt, other))) {
+              other.g.classList.add('rod-node-active');
+            }
+          });
+        });
+
+        box.g.addEventListener('mouseleave', () => {
+          svg.classList.remove('rod-tree-focus');
+          svg.querySelectorAll('.rod-link-active').forEach(el => el.classList.remove('rod-link-active'));
+          svg.querySelectorAll('.rod-node-active').forEach(el => el.classList.remove('rod-node-active'));
+        });
+      });
+    });
+  }
+
+  setInterval(enhanceAllTreeSvgs, 700);
+})();
+</script>
 
 </body>
 </html>
