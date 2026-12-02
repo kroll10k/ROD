@@ -2262,7 +2262,112 @@ setInterval(() => {
   `);
 }, 250);
 </script>
+<script>
+(() => {
+  const BRANCH_ORDER = { union: 0, direct: 1, wife: 2, side: 3 };
 
+  function buildSpouseMap(list) {
+    const map = new Map();
+    const validIds = new Set(list.map(p => String(p.id)));
+    const add = (a, b) => {
+      if (!validIds.has(a) || !validIds.has(b) || a === b) return;
+      if (!map.has(a)) map.set(a, []);
+      if (!map.get(a).includes(b)) map.get(a).push(b);
+    };
+    list.forEach(p => {
+      const meta = (typeof getMeta === "function" ? getMeta(p) : (p.stories || []).find(s => s.type === "meta")) || {};
+      (meta.links || []).forEach(lk => {
+        if (lk && lk.role === "spouse" && lk.id) {
+          add(String(p.id), String(lk.id));
+          add(String(lk.id), String(p.id));
+        }
+      });
+    });
+    return map;
+  }
+
+  function sortPersonsByCouples() {
+    if (typeof persons === "undefined" || !Array.isArray(persons) || !persons.length) return;
+    const spouseMap = buildSpouseMap(persons);
+
+    // Синхронизируем обратные связи супругов в памяти, чтобы схемы не рвали пары
+    persons.forEach(p => {
+      const sps = spouseMap.get(String(p.id));
+      if (!sps || !sps.length) return;
+      p.stories = p.stories || [];
+      let meta = p.stories.find(s => s.type === "meta");
+      if (!meta) { meta = { type: "meta", links: [] }; p.stories.unshift(meta); }
+      meta.links = (meta.links || []).filter(l => l && l.id);
+      sps.forEach(spId => {
+        if (!meta.links.some(l => l.role === "spouse" && String(l.id) === spId)) {
+          meta.links.push({ role: "spouse", id: spId });
+        }
+      });
+    });
+
+    const byGen = new Map();
+    persons.forEach(p => {
+      const g = Number(p.gen) || 0;
+      if (!byGen.has(g)) byGen.set(g, []);
+      byGen.get(g).push(p);
+    });
+
+    const sortedAll = [];
+    [...byGen.keys()].sort((a, b) => a - b).forEach(g => {
+      const group = byGen.get(g);
+      const inGroup = new Map(group.map(p => [String(p.id), p]));
+      const baseSort = (a, b) => {
+        const ba = BRANCH_ORDER[a.branch] ?? 9;
+        const bb = BRANCH_ORDER[b.branch] ?? 9;
+        if (ba !== bb) return ba - bb;
+        return String(a.name || "").localeCompare(String(b.name || ""), "ru");
+      };
+      group.sort(baseSort);
+
+      const visited = new Set();
+      const couples = [];
+      const singles = [];
+
+      group.forEach(p => {
+        const pid = String(p.id);
+        if (visited.has(pid)) return;
+        const spIds = (spouseMap.get(pid) || []).filter(id => inGroup.has(id) && !visited.has(id));
+        if (spIds.length) {
+          visited.add(pid);
+          couples.push(p);
+          spIds.forEach(spId => {
+            visited.add(spId);
+            couples.push(inGroup.get(spId));
+          });
+        } else {
+          visited.add(pid);
+          singles.push(p);
+        }
+      });
+
+      sortedAll.push(...couples, ...singles);
+    });
+
+    persons.length = 0;
+    persons.push(...sortedAll);
+  }
+
+  ["renderTree", "renderAll", "renderSchema", "buildTreeSvg"].forEach(fnName => {
+    const orig = window[fnName];
+    if (typeof orig === "function" && !orig._coupleWrapped) {
+      const wrapped = function() {
+        sortPersonsByCouples();
+        return orig.apply(this, arguments);
+      };
+      wrapped._coupleWrapped = true;
+      window[fnName] = wrapped;
+    }
+  });
+
+  sortPersonsByCouples();
+  if (typeof renderAll === "function") renderAll();
+})();
+</script>
 </body>
 </html>
 
