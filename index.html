@@ -2368,6 +2368,247 @@ setInterval(() => {
   if (typeof renderAll === "function") renderAll();
 })();
 </script>
+ <style id="k-ux-fix">
+  html, body {
+    overflow-x: hidden !important;
+    max-width: 100vw !important;
+  }
+
+  /* Чистая и компактная шапка */
+  header {
+    padding: 14px 16px !important;
+    gap: 10px !important;
+  }
+  header > div:last-child {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    align-items: center !important;
+  }
+  header button {
+    padding: 7px 11px !important;
+    font-size: 0.82rem !important;
+    border-radius: 9px !important;
+  }
+
+  /* Карточки не вылезают за узкий экран */
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)) !important;
+  }
+  .photo-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)) !important;
+  }
+
+  /* Схема: просторнее на компе и нормальный курсор */
+  #graphCanvasWrap {
+    height: 74vh !important;
+    min-height: 460px !important;
+    cursor: grab;
+    user-select: none;
+  }
+  #graphCanvasWrap.k-grabbing {
+    cursor: grabbing !important;
+  }
+
+  /* Нижняя панель только на узких экранах (адекватно реагирует на раскладывание Fold) */
+  #mBar {
+    display: none !important;
+  }
+
+  @media (max-width: 768px) {
+    body {
+      padding: 10px 10px 76px !important;
+    }
+    header {
+      padding: 12px !important;
+      margin-bottom: 12px !important;
+    }
+    header h1 {
+      font-size: 1.45rem !important;
+    }
+    .nav-tabs {
+      gap: 4px !important;
+      padding: 4px !important;
+      margin-bottom: 12px !important;
+    }
+    .tab-btn {
+      padding: 8px 4px !important;
+      font-size: 0.76rem !important;
+      line-height: 1.15 !important;
+      text-align: center !important;
+    }
+    #graphCanvasWrap {
+      height: 66vh !important;
+      min-height: 380px !important;
+    }
+    #mBar {
+      display: grid !important;
+    }
+    .modal {
+      padding: 16px !important;
+      max-height: 90vh !important;
+    }
+  }
+</style>
+
+<script>
+(() => {
+  // 1. Вычищаем вылезшую справку "Что нового" из шапки (в модалке при клике она остаётся)
+  const cleanHeaderNews = () => {
+    const hdr = document.querySelector("header");
+    if (!hdr) return;
+    hdr.dataset.done = "1";
+    hdr.dataset.kGuideDone = "1";
+    hdr.querySelectorAll("button, a, div, span").forEach(el => {
+      if ((el.textContent || "").includes("Что нового")) {
+        el.dataset.kBoxReady = "1";
+        el.dataset.done = "1";
+      }
+    });
+    hdr.querySelectorAll("div").forEach(div => {
+      const t = div.textContent || "";
+      if (
+        (t.includes("Понятно, закрыть") || t.includes("Что нового (27.11.2026)") || t.includes("Что нового и что исправлено (27.11.2026)")) &&
+        !div.closest("#nMod")
+      ) {
+        div.remove();
+      }
+    });
+  };
+  cleanHeaderNews();
+  setInterval(cleanHeaderNews, 300);
+
+  // 2. Нормальное управление схемой: перетаскивание мышкой + зум колёсиком на ПК + тач/пинч на телефоне
+  window.renderVisGraph = function() {
+    const container = document.getElementById("graphCanvasWrap");
+    if (!container || typeof buildTreeSvg !== "function") return;
+    container.style.position = "relative";
+    container.style.touchAction = "none";
+    container.innerHTML =
+      buildTreeSvg("interactiveSvgEl") +
+      '<div style="position:absolute; right:12px; bottom:12px; display:flex; gap:6px; z-index:10;">' +
+      '<button type="button" class="btn btn-sm" id="zOutBtn" style="font-size:1.1rem; padding:6px 12px;">－</button>' +
+      '<button type="button" class="btn btn-sm" id="zResetBtn" style="padding:6px 10px;">100%</button>' +
+      '<button type="button" class="btn btn-sm" id="zInBtn" style="font-size:1.1rem; padding:6px 12px;">＋</button>' +
+      "</div>";
+
+    const svgEl = document.getElementById("interactiveSvgEl");
+    if (!svgEl) return;
+    svgEl.style.transformOrigin = "0 0";
+
+    const isMobile = window.innerWidth <= 768;
+    let scale = isMobile ? 0.55 : 0.85;
+    let panX = 16;
+    let panY = 16;
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let startDist = 0;
+    let startScale = scale;
+
+    const apply = () => {
+      svgEl.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+    };
+    apply();
+
+    const clampScale = s => Math.min(2.5, Math.max(0.25, s));
+
+    document.getElementById("zInBtn").onclick = () => { scale = clampScale(scale + 0.15); apply(); };
+    document.getElementById("zOutBtn").onclick = () => { scale = clampScale(scale - 0.15); apply(); };
+    document.getElementById("zResetBtn").onclick = () => { scale = isMobile ? 0.65 : 0.9; panX = 16; panY = 16; apply(); };
+
+    // Мышь (ПК)
+    container.onmousedown = e => {
+      if (e.button !== 0 || e.target.closest("button")) return;
+      dragging = true;
+      moved = false;
+      startX = e.clientX - panX;
+      startY = e.clientY - panY;
+      container.classList.add("k-grabbing");
+    };
+    const onMouseMove = e => {
+      if (!dragging) return;
+      const nx = e.clientX - startX;
+      const ny = e.clientY - startY;
+      if (Math.abs(nx - panX) > 4 || Math.abs(ny - panY) > 4) moved = true;
+      panX = nx;
+      panY = ny;
+      apply();
+    };
+    const onMouseUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      container.classList.remove("k-grabbing");
+    };
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+
+    // Чтобы после перетаскивания мышкой случайно не открывалась карточка человека
+    container.addEventListener("click", e => {
+      if (moved) {
+        e.stopPropagation();
+        e.preventDefault();
+        moved = false;
+      }
+    }, true);
+
+    // Зум колёсиком мыши к курсору
+    container.onwheel = e => {
+      e.preventDefault();
+      const rect = container.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      const nextScale = clampScale(scale * factor);
+      const ratio = nextScale / scale;
+      panX = mx - (mx - panX) * ratio;
+      panY = my - (my - panY) * ratio;
+      scale = nextScale;
+      apply();
+    };
+
+    // Тач и пинч (телефон)
+    container.ontouchstart = e => {
+      if (e.touches.length === 1) {
+        dragging = true;
+        startX = e.touches[0].clientX - panX;
+        startY = e.touches[0].clientY - panY;
+      } else if (e.touches.length === 2) {
+        dragging = false;
+        startDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        startScale = scale;
+      }
+    };
+    container.ontouchmove = e => {
+      e.preventDefault();
+      if (e.touches.length === 1 && dragging) {
+        panX = e.touches[0].clientX - startX;
+        panY = e.touches[0].clientY - startY;
+        apply();
+      } else if (e.touches.length === 2 && startDist > 0) {
+        const curDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        scale = clampScale(startScale * (curDist / startDist));
+        apply();
+      }
+    };
+    container.ontouchend = () => {
+      dragging = false;
+      startDist = 0;
+    };
+  };
+
+  if (typeof renderSchema === "function" && !document.getElementById("schemaTab")?.classList.contains("hidden")) {
+    renderSchema();
+  }
+})();
+</script>     
 </body>
 </html>
 
