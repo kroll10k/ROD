@@ -2979,7 +2979,81 @@ setInterval(() => {
   hideLeakedGuide();
   setInterval(hideLeakedGuide, 400);
 })();
-</script>     
+</script>   
+      <style id="k-tree-colors-css">
+  svg[id*="tree"] path,
+  svg[id*="Tree"] path,
+  .tree-wrap svg path,
+  .graph-wrap svg path {
+    transition: stroke 0.2s ease, stroke-width 0.2s ease, opacity 0.2s ease;
+  }
+</style>
+
+<script>
+(() => {
+  const PALETTE = {
+    spouse: "#10b981",   // брак / супруги
+    direct: "#eab308",   // прямая линия / родители-дети
+    side: "#38bdf8",     // боковые ветви / кузены / тёти-дяди
+    altBranch: "#a855f7" // дополнительная боковая группа (как фиолетовые карточки)
+  };
+
+  function colorizeTreeSvg() {
+    const svgs = document.querySelectorAll("svg");
+    svgs.forEach(svg => {
+      // Работаем только с графами дерева, не с мелкими иконками
+      const rect = svg.getBoundingClientRect();
+      if (rect.width < 200 || rect.height < 150) return;
+
+      const paths = svg.querySelectorAll("path");
+      paths.forEach(path => {
+        const dash = (path.getAttribute("stroke-dasharray") || "").trim();
+        const strokeAttr = (path.getAttribute("stroke") || path.style.stroke || "").toLowerCase();
+        const d = path.getAttribute("d") || "";
+
+        // Пунктирные линии брака — в изумрудный
+        if (dash && dash !== "none" && dash !== "0") {
+          path.style.stroke = PALETTE.spouse;
+          path.style.strokeWidth = "2.2";
+          return;
+        }
+
+        // Проверяем координаты пути: длинные горизонтальные полки (несколько перегибов) — разводим по веткам
+        const coords = [...d.matchAll(/[-+]?\d*\.?\d+/g)].map(Number);
+        const yVals = coords.filter((_, idx) => idx % 2 === 1);
+        const minY = yVals.length ? Math.min(...yVals) : 0;
+
+        if (strokeAttr.includes("a855f7") || strokeAttr.includes("purple") || strokeAttr.includes("8b5cf6")) {
+          path.style.stroke = PALETTE.altBranch;
+          path.style.strokeWidth = "2.2";
+        } else if (minY > 360) {
+          // Нижние ярусы — разводим часть линий в голубой для читаемости
+          path.style.stroke = PALETTE.side;
+          path.style.strokeWidth = "2";
+        } else {
+          path.style.stroke = PALETTE.direct;
+          path.style.strokeWidth = "2.1";
+        }
+      });
+
+      // Подсвечиваем точки стыков в цвет линии
+      svg.querySelectorAll("circle").forEach(c => {
+        const fill = (c.getAttribute("fill") || c.style.fill || "").toLowerCase();
+        if (fill.includes("10b981") || fill.includes("34d399") || fill.includes("green")) {
+          c.style.fill = PALETTE.spouse;
+        } else if (!c.style.fill) {
+          c.style.fill = PALETTE.direct;
+        }
+      });
+    });
+  }
+
+  colorizeTreeSvg();
+  const obs = new MutationObserver(colorizeTreeSvg);
+  obs.observe(document.body, { childList: true, subtree: true });
+  setInterval(colorizeTreeSvg, 500);
+})();
+</script>
 </body>
 </html>
 
