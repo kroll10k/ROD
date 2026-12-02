@@ -4666,6 +4666,212 @@ window.ROD_FEEDBACK_CORE = (function() {
   setInterval(mountHeaderButton, 800);
 })();
 </script>
+<!-- === ОБНОВЛЁННОЕ ОКНО «ЧТО НОВОГО И ИНСТРУКЦИЯ» (ЧАСТЬ 1/2: СТИЛИ И ВЁРСТКА) === -->
+<style>
+  #rodNewsBack {
+    display: none; position: fixed; inset: 0; z-index: 99997;
+    background: rgba(0,0,0,0.82); align-items: center; justify-content: center;
+    padding: 16px; backdrop-filter: blur(5px);
+  }
+  #rodNewsBack.open { display: flex; }
+  .rod-news-card {
+    width: 100%; max-width: 580px; max-height: 88vh; overflow-y: auto;
+    background: linear-gradient(160deg, #191a21, #121318);
+    border: 1px solid rgba(212,175,55,0.45); border-radius: 18px;
+    padding: 22px; color: #f3f4f6; box-shadow: 0 24px 60px rgba(0,0,0,0.85);
+    font-family: inherit; line-height: 1.5;
+  }
+  .rod-news-head {
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid rgba(212,175,55,0.2); padding-bottom: 12px; margin-bottom: 14px;
+  }
+  .rod-news-head h3 { margin: 0; font-size: 19px; color: #ffd700; }
+  .rod-news-tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .rod-ntab {
+    background: #22242e; border: 1px solid rgba(255,255,255,0.12);
+    color: #cbd5e1; border-radius: 9px; padding: 7px 13px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .rod-ntab.active {
+    background: #2a2515; border-color: #d4af37; color: #ffd700;
+  }
+  .rod-nsec { display: none; font-size: 13.5px; color: #e5e7eb; }
+  .rod-nsec.active { display: block; }
+  .rod-nitem {
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+  }
+  .rod-nitem b { color: #f5d061; display: block; margin-bottom: 4px; font-size: 14px; }
+  .rod-nadmin-box {
+    display: none; border-color: rgba(212,175,55,0.4); background: rgba(212,175,55,0.06);
+  }
+  body.rod-is-admin .rod-nadmin-box { display: block; }
+  .rod-news-foot {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08);
+  }
+</style>
+
+<div id="rodNewsBack">
+  <div class="rod-news-card">
+    <div class="rod-news-head">
+      <h3>📜 Что нового и как пользоваться архивом</h3>
+      <button type="button" class="rod-fb-close" id="rodNewsCloseX">✕</button>
+    </div>
+
+    <div class="rod-news-tabs">
+      <button type="button" class="rod-ntab active" data-ntab="guide">🧭 Памятка для родни</button>
+      <button type="button" class="rod-ntab" data-ntab="updates">✨ Свежие обновления</button>
+    </div>
+
+    <!-- Вкладка 1: Человеческая инструкция для семьи -->
+    <div class="rod-nsec active" id="rodNsec_guide">
+      <div class="rod-nitem">
+        <b>1. Как быстро найти себя или предка</b>
+        Введите имя, фамилию (или девичью фамилию) в строку поиска в любом порядке слов — умный поиск сразу отфильтрует список и подсветит человека золотым цветом.
+      </div>
+      <div class="rod-nitem">
+        <b>2. Золотые точки на старых фотографиях</b>
+        Откройте раздел «Фото и сканы» и нажмите на снимок. Золотые точки на лицах показывают, кто изображён (наведите курсор или коснитесь точки пальцем). Чтобы отметить знакомого родственника — просто ткните в лицо на фото и выберите имя из списка! Все отмеченные снимки сами появятся внутри личной анкеты человека.
+      </div>
+      <div class="rod-nitem">
+        <b>3. Интерактивная «🌳 Схема» рода</b>
+        В кружках над именами отображаются портреты из нашего архива и инициалы. Наведите курсор (или коснитесь карточки) — соседние линии мягко приглушатся, а ярко подсветится только прямая семья этого человека (родители, супруг и дети).
+      </div>
+      <div class="rod-nitem">
+        <b>4. Узнали человека на фото или помните даты? («💬 Написать / Правка»)</b>
+        Нажмите золотую кнопку «💬 Написать / Правка» в верхней шапке! Если у вас в этот момент открыта анкета или фотография, её название подставится автоматически. Напишите воспоминание, дату или уточнение — сообщение сразу прилетит в облачный архив Николаю.
+      </div>
+      <div class="rod-nitem">
+        <b>5. Защита архива от случайного удаления</b>
+        Листайте и изучайте карточки смело — случайно стереть человека или фото нельзя. Кнопка удаления защищена и вместо стирания предложит отправить короткую заявку администратору.
+      </div>
+    </div>
+
+    <!-- Вкладка 2: Журнал последних изменений -->
+    <div class="rod-nsec" id="rodNsec_updates">
+      <div class="rod-nitem">
+        <b>💬 Облачная обратная связь с семьёй</b>
+        В шапку добавлена кнопка «Написать / Правка» с автопривязкой к открытой карточке или снимку — теперь родные могут присылать истории и опознавать людей на групповых фото прямо с телефона.
+      </div>
+      <div class="rod-nitem">
+        <b>🌳 Обновлённая схема древа с портретами и фокусом ветвей</b>
+        Одинаковые иконки корон заменены на живые портреты из фотобазы и медальоны с инициалами, прямые углы линий скруглены, добавлена живая подсветка прямых родственных связей при наведении.
+      </div>
+      <div class="rod-nitem">
+        <b>🖼 Умные превью в анкетах и золотые метки</b>
+        Исправлено кадрирование фотографий внутри карточек людей (фокус смещён на лица без обрезки макушек), под блоком связей автоматически собираются все фото и военные документы человека.
+      </div>
+      <div class="rod-nitem">
+        <b>🛡 Безопасный семейный режим</b>
+        Включена защита карточек, связей и снимков от случайного удаления гостями с приёмом заявок на исправление дублей.
+      </div>
+
+      <!-- Видно только тебе в режиме Админа (7777) -->
+      <div class="rod-nitem rod-nadmin-box">
+        <b>👑 Шпаргалка администратора (видна только под PIN 7777)</b>
+        • <b>Папка «📬 Входящие»</b> в шапке собирает все письма от родни и заявки на удаление с красным счётчиком.<br>
+        • <b>Чистка дублей фото:</b> во вкладке «Фото и сканы» внизу слева работает сканер «🔍 Найти дубли фото» (сравнивает картинки по пикселям, сохраняет кадры с метками и удаляет пустые копии из Supabase в один клик) + кнопки «🗑» на каждом снимке.
+      </div>
+    </div>
+
+    <div class="rod-news-foot">
+      <button type="button" class="rod-btn rod-btn-cancel" id="rodNewsToFbBtn">💬 Отправить воспоминание</button>
+      <button type="button" class="rod-btn rod-btn-send" id="rodNewsOkBtn">Всё понятно!</button>
+    </div>
+  </div>
+</div>
+<!-- === ЧАСТЬ 2/2: ЛОГИКА «ЧТО НОВОГО» + ФИКС ВЕРХНЕЙ КАРУСЕЛИ ФОТО === -->
+<style>
+  /* Убираем горизонтальный скролл у самой модалки анкеты */
+  [id*="Modal"], [class*="modal"] {
+    overflow-x: hidden !important;
+  }
+  /* Чиним верхнюю горизонтальную ленту «📸 ФОТОГРАФИИ (N)», чтобы не раздувало до 100% */
+  img.rod-strip-thumb {
+    width: 136px !important;
+    min-width: 136px !important;
+    max-width: 136px !important;
+    height: 136px !important;
+    min-height: 136px !important;
+    max-height: 136px !important;
+    aspect-ratio: 1 / 1 !important;
+    object-fit: cover !important;
+    object-position: center 22% !important;
+    border-radius: 10px !important;
+    flex: 0 0 136px !important;
+  }
+</style>
+
+<script>
+(function() {
+  // 1) Отделяем верхнюю flex-карусель «📸 ФОТОГРАФИИ» от нижней сетки и чиним ей размер
+  function fixTopCarouselStrip() {
+    document.querySelectorAll('[id*="Modal"] img, [class*="modal"] img').forEach(img => {
+      if (img.closest('#rodNewsBack, #rodFbBack, #rodInboxBack')) return;
+      const parent = img.parentElement;
+      if (!parent) return;
+      const pStyle = getComputedStyle(parent);
+      const gpStyle = parent.parentElement ? getComputedStyle(parent.parentElement) : null;
+
+      // Если родитель — горизонтальная лента со скроллом (flex + overflow-x: auto)
+      const isHorizStrip =
+        (pStyle.display.includes('flex') && (pStyle.overflowX === 'auto' || pStyle.overflowX === 'scroll')) ||
+        (gpStyle && gpStyle.display.includes('flex') && (gpStyle.overflowX === 'auto' || gpStyle.overflowX === 'scroll'));
+
+      if (isHorizStrip) {
+        img.classList.remove('rod-smart-thumb');
+        img.classList.add('rod-strip-thumb');
+      }
+    });
+  }
+  setInterval(fixTopCarouselStrip, 450);
+
+  // 2) Перехват кнопки «📜 Что нового» (#newsBtn) вместо старого системного alert()
+  const newsModal = document.getElementById('rodNewsBack');
+  if (!newsModal) return;
+
+  function openNews() {
+    const isAdm = Boolean(window.isAdmin || localStorage.getItem('rod_admin') === '1');
+    document.body.classList.toggle('rod-is-admin', isAdm);
+    newsModal.classList.add('open');
+  }
+
+  // Перехватываем клик по старой кнопке #newsBtn в фазе capture (до старого alert!)
+  document.addEventListener('click', function(e) {
+    const btn = e.target.closest('#newsBtn, button');
+    if (!btn) return;
+    if (btn.id === 'newsBtn' || /Что нового/i.test(btn.textContent || '')) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      openNews();
+    }
+  }, true);
+
+  // Переключение вкладок внутри окна «Что нового»
+  newsModal.querySelectorAll('.rod-ntab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      newsModal.querySelectorAll('.rod-ntab').forEach(t => t.classList.remove('active'));
+      newsModal.querySelectorAll('.rod-nsec').forEach(s => s.classList.remove('active'));
+      tab.classList.add('active');
+      const target = document.getElementById('rodNsec_' + tab.dataset.ntab);
+      if (target) target.classList.add('active');
+    });
+  });
+
+  document.getElementById('rodNewsCloseX').addEventListener('click', () => newsModal.classList.remove('open'));
+  document.getElementById('rodNewsOkBtn').addEventListener('click', () => newsModal.classList.remove('open'));
+  newsModal.addEventListener('click', e => { if (e.target === newsModal) newsModal.classList.remove('open'); });
+
+  // Быстрый переход из памятки сразу в форму «💬 Написать / Правка»
+  document.getElementById('rodNewsToFbBtn').addEventListener('click', () => {
+    newsModal.classList.remove('open');
+    const fbBtn = document.getElementById('rodFbBtn');
+    if (fbBtn) fbBtn.click();
+  });
+})();
+</script>
 
 </body>
 </html>
