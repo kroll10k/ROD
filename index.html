@@ -2688,6 +2688,104 @@ setInterval(() => {
   }, 300);
 })();
 </script>
+      <script>
+(() => {
+  const BACK_ROLE = { spouse: "spouse", parent: "child", child: "parent", sibling: "sibling" };
+  const BRANCH_RANK = { union: 0, direct: 1, wife: 2, side: 3 };
+
+  function normalizeFamilyLinks() {
+    if (typeof persons === "undefined" || !Array.isArray(persons)) return;
+    const byId = new Map(persons.map(p => [String(p.id), p]));
+
+    const ensureMeta = p => {
+      p.stories = Array.isArray(p.stories) ? p.stories : [];
+      let meta = p.stories.find(s => s && s.type === "meta");
+      if (!meta) {
+        meta = { type: "meta", links: [] };
+        p.stories.unshift(meta);
+      }
+      meta.links = Array.isArray(meta.links) ? meta.links.filter(l => l && l.id && byId.has(String(l.id))) : [];
+      return meta;
+    };
+
+    persons.forEach(p => {
+      const meta = ensureMeta(p);
+      [...meta.links].forEach(lk => {
+        const target = byId.get(String(lk.id));
+        const back = BACK_ROLE[lk.role];
+        if (!target || !back) return;
+        const tMeta = ensureMeta(target);
+        if (!tMeta.links.some(x => x.role === back && String(x.id) === String(p.id))) {
+          tMeta.links.push({ role: back, id: p.id });
+        }
+      });
+    });
+  }
+
+  function orderRowSmart(rawList) {
+    const inRow = new Map(rawList.map(p => [String(p.id), p]));
+    const spouseOf = new Map();
+
+    rawList.forEach(p => {
+      const meta = (typeof getMeta === "function" ? getMeta(p) : {}) || {};
+      const sp = (meta.links || []).find(l => l.role === "spouse" && inRow.has(String(l.id)));
+      if (sp) spouseOf.set(String(p.id), String(sp.id));
+    });
+
+    const sortedRaw = [...rawList].sort((a, b) => {
+      const ra = BRANCH_RANK[a.branch] ?? 9;
+      const rb = BRANCH_RANK[b.branch] ?? 9;
+      if (ra !== rb) return ra - rb;
+      return String(a.name || "").localeCompare(String(b.name || ""), "ru");
+    });
+
+    const visited = new Set();
+    const result = [];
+
+    sortedRaw.forEach(p => {
+      const id = String(p.id);
+      if (visited.has(id)) return;
+      visited.add(id);
+      result.push(p);
+
+      const spId = spouseOf.get(id);
+      if (spId && !visited.has(spId) && inRow.has(spId)) {
+        visited.add(spId);
+        result.push(inRow.get(spId));
+      }
+    });
+
+    return result;
+  }
+
+  const origBuildTreeSvg = window.buildTreeSvg;
+  if (typeof origBuildTreeSvg === "function" && !origBuildTreeSvg._archWrapped) {
+    window.buildTreeSvg = function(svgId) {
+      normalizeFamilyLinks();
+      let html = origBuildTreeSvg.apply(this, arguments);
+      if (typeof html !== "string") return html;
+
+      // Разводим ступеньки линий по X/порядку, чтобы горизонтальные полки не накладывались в одну линию
+      let elbowCounter = 0;
+      html = html.replace(/<path d="M ([^ ]+) ([^ ]+) L \1 ([^ ]+) L ([^ ]+) \3 L \4 ([^"]+)"/g, (full, sx, sy, _ey, ex, ey) => {
+        const startY = parseFloat(sy);
+        const endY = parseFloat(ey);
+        const span = Math.abs(endY - startY);
+        const offset = ((elbowCounter % 5) - 2) * Math.min(14, span * 0.14);
+        elbowCounter++;
+        const customElbow = ((startY + endY) / 2 + offset).toFixed(1);
+        return `<path d="M ${sx} ${sy} L ${sx} ${customElbow} L ${ex} ${customElbow} L ${ex} ${ey}"`;
+      });
+
+      return html;
+    };
+    window.buildTreeSvg._archWrapped = true;
+  }
+
+  window.kOrderRowSmart = orderRowSmart;
+  normalizeFamilyLinks();
+})();
+</script>
 </body>
 </html>
 
