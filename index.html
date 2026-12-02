@@ -4872,6 +4872,400 @@ window.ROD_FEEDBACK_CORE = (function() {
   });
 })();
 </script>
+<!-- === ЧИСТЫЕ S-ВЕТВИ ДРЕВА ВМЕСТО ПРЯМЫХ УГЛОВ (ЧАСТЬ 1/2: СТИЛИ И МЕДАЛЬОНЫ) === -->
+<style>
+  .rod-bezier-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    overflow: visible;
+  }
+  .rod-bz-line {
+    fill: none;
+    stroke: rgba(96, 165, 250, 0.55);
+    stroke-width: 2.2px;
+    stroke-linecap: round;
+    transition: opacity 0.2s, stroke 0.2s, stroke-width 0.2s, filter 0.2s;
+  }
+  .rod-bz-spouse {
+    fill: none;
+    stroke: #34d399;
+    stroke-width: 2.2px;
+    stroke-dasharray: 5 5;
+  }
+  .rod-bz-dot {
+    fill: #10b981;
+    stroke: #0b0f17;
+    stroke-width: 2px;
+  }
+  /* Фокус при наведении на человека: чужие ветки гаснут, своя горит золотом */
+  .rod-tree-dimmed .rod-bz-line:not(.active),
+  .rod-tree-dimmed .rod-bz-spouse:not(.active) {
+    opacity: 0.1 !important;
+  }
+  .rod-bz-line.active {
+    stroke: #ffd700 !important;
+    stroke-width: 3.2px !important;
+    opacity: 1 !important;
+    filter: drop-shadow(0 0 7px rgba(255, 215, 0, 0.65));
+  }
+  .rod-bz-spouse.active {
+    stroke: #6ee7b7 !important;
+    stroke-width: 3px !important;
+    opacity: 1 !important;
+  }
+  .rod-html-ava {
+    background-size: cover !important;
+    background-position: center 20% !important;
+    background-color: #1a1c24 !important;
+    color: #f5d061 !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.5px;
+    border: 2px solid #d4af37 !important;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.55) !important;
+  }
+</style>
+<!-- === ДВИЖОК S-ВЕТВЕЙ: ЧАСТЬ 2.1 (БАЗА И ПОДБОР ПОРТРЕТОВ) === -->
+<script>
+window.ROD_BZ_HELPERS = (function() {
+  function normWords(s) {
+    return (s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^а-яa-z\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+  }
+
+  function sameName(a, b) {
+    const wa = normWords(a), wb = normWords(b);
+    if (wa.length < 2 || wb.length < 2) return false;
+    let hits = 0;
+    for (const w of wa) if (wb.includes(w)) hits++;
+    return hits >= 2;
+  }
+
+  function extractFamilyDB() {
+    let people = [], photos = [];
+    function checkArr(arr) {
+      if (!Array.isArray(arr) || !arr.length || typeof arr[0] !== 'object') return;
+      const sample = arr.slice(0, 5);
+      const isP = sample.some(x => x && (x.fio || x.fullName || x.parents || x.spouses || x.mother || x.father || x.gen !== undefined));
+      const isPh = sample.some(x => x && (x.url || x.src || x.data || x.tags || x.marks || x.pins));
+      if (isP && arr.length > people.length) people = arr;
+      if (isPh && arr.length > photos.length) photos = arr;
+    }
+
+    for (const k of Object.keys(window)) {
+      try {
+        const v = window[k];
+        if (Array.isArray(v)) checkArr(v);
+        else if (v && typeof v === 'object' && v !== window && v !== document) {
+          for (const sub of Object.keys(v)) checkArr(v[sub]);
+        }
+      } catch (_) {}
+    }
+
+    for (let i = 0; i < localStorage.length; i++) {
+      try {
+        const raw = localStorage.getItem(localStorage.key(i));
+        if (!raw || (raw[0] !== '{' && raw[0] !== '[')) continue;
+        const p = JSON.parse(raw);
+        if (Array.isArray(p)) checkArr(p);
+        else if (p && typeof p === 'object') {
+          for (const sub of Object.keys(p)) checkArr(p[sub]);
+        }
+      } catch (_) {}
+    }
+    return { people, photos };
+  }
+
+  function getPhotoUrlFor(personName, personObj, photos) {
+    if (personObj) {
+      const direct = personObj.photo || personObj.avatar || personObj.img || personObj.photo_url;
+      if (direct) return direct;
+    }
+    let best = null;
+    for (const ph of photos) {
+      const url = ph.url || ph.src || ph.img || ph.data || ph.file_url;
+      if (!url) continue;
+      const tags = ph.tags || ph.pins || ph.marks || ph.faces || ph.people || [];
+      if (!Array.isArray(tags)) continue;
+      for (const t of tags) {
+        const tName = typeof t === 'string' ? t : (t?.name || t?.fio || t?.person || '');
+        if (sameName(personName, tName)) {
+          if (!best || tags.length < best.count) best = { url, count: tags.length };
+        }
+      }
+    }
+    return best ? best.url : '';
+  }
+
+  return { sameName, extractFamilyDB, getPhotoUrlFor };
+})();
+</script>
+<!-- === ДВИЖОК S-ВЕТВЕЙ: ЧАСТЬ 2.2 (ПОИСК УЗЛОВ, ПОРТРЕТЫ И СОРТИРОВКА РЯДА) === -->
+<script>
+window.ROD_BZ_STAGE = (function() {
+  const H = window.ROD_BZ_HELPERS;
+  if (!H) return null;
+
+  function smoothFallbackSvg() {
+    document.querySelectorAll('svg').forEach(svg => {
+      if (svg.classList.contains('rod-bezier-overlay') || svg.querySelectorAll('rect, circle').length < 4) return;
+      svg.querySelectorAll('path').forEach(p => {
+        if (p.dataset.rodCubic === '1') return;
+        const d = p.getAttribute('d') || '';
+        const nums = [...d.matchAll(/-?\d+(?:\.\d+)?/g)].map(m => parseFloat(m[0]));
+        if (nums.length >= 6 && !/A/i.test(d)) {
+          const x1 = nums[0], y1 = nums[1];
+          const x2 = nums[nums.length - 2], y2 = nums[nums.length - 1];
+          if (Math.abs(y2 - y1) > 25) {
+            const midY = (y1 + y2) / 2;
+            p.setAttribute('d', `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
+            p.style.fill = 'none';
+            p.style.strokeWidth = '2.2px';
+            p.style.opacity = '0.68';
+            p.dataset.rodCubic = '1';
+          }
+        }
+      });
+    });
+  }
+
+  function prepareNodes() {
+    const { people, photos } = H.extractFamilyDB();
+
+    const allDivs = [...document.querySelectorAll('div')];
+    const htmlNodes = allDivs.filter(el => {
+      if (el.offsetWidth < 120 || el.offsetWidth > 320 || el.offsetHeight < 65 || el.offsetHeight > 190) return false;
+      if (el.closest('[id*="Modal"], [class*="modal"]')) return false;
+      const kids = [...el.querySelectorAll('div, span')];
+      const hasCircle = kids.some(k => {
+        const st = getComputedStyle(k);
+        return k.offsetWidth >= 36 && k.offsetWidth <= 85 && Math.abs(k.offsetWidth - k.offsetHeight) <= 4 && parseFloat(st.borderRadius) >= 18;
+      });
+      return hasCircle && /[А-Яа-яЁё]{3,}/.test(el.textContent || '');
+    });
+
+    if (htmlNodes.length < 3) {
+      smoothFallbackSvg();
+      return null;
+    }
+
+    const nodes = htmlNodes.filter(n => !htmlNodes.some(other => other !== n && n.contains(other)));
+    let stage = nodes[0].parentElement;
+    while (stage && !nodes.every(n => stage.contains(n))) stage = stage.parentElement;
+    if (!stage) return null;
+
+    if (getComputedStyle(stage).position === 'static') stage.style.position = 'relative';
+
+    // Скрываем старые угловатые слои линий
+    [...stage.querySelectorAll('svg:not(.rod-bezier-overlay), canvas')].forEach(oldLayer => {
+      if (oldLayer.offsetWidth > 150 || oldLayer.querySelectorAll('path, line').length > 2) {
+        oldLayer.style.opacity = '0';
+        oldLayer.style.pointerEvents = 'none';
+      }
+    });
+
+    // Подставляем портреты или инициалы вместо жёлтых корон
+    const mapped = nodes.map(nodeEl => {
+      const cleanTxt = (nodeEl.innerText || nodeEl.textContent || '')
+        .replace(/[^\p{L}\s-]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const personObj = people.find(p => H.sameName(cleanTxt, (p.fio || p.name || p.fullName || '') + ' ' + (p.maiden || '')));
+      const circleEl = [...nodeEl.querySelectorAll('div, span')].find(k => {
+        const st = getComputedStyle(k);
+        return k.offsetWidth >= 36 && k.offsetWidth <= 85 && Math.abs(k.offsetWidth - k.offsetHeight) <= 4 && parseFloat(st.borderRadius) >= 18;
+      });
+
+      if (circleEl && circleEl.dataset.rodAvaApplied !== '1') {
+        circleEl.dataset.rodAvaApplied = '1';
+        circleEl.classList.add('rod-html-ava');
+        const url = H.getPhotoUrlFor(cleanTxt, personObj, photos);
+        if (url) {
+          circleEl.textContent = '';
+          circleEl.style.backgroundImage = `url("${url}")`;
+        } else {
+          const words = cleanTxt.split(' ').filter(Boolean);
+          const ini = words.length >= 2 ? (words[0][0] + words[words.length - 1][0]).toUpperCase() : (words[0]?.slice(0, 2).toUpperCase() || '•');
+          circleEl.textContent = ini;
+          circleEl.style.fontSize = '16px';
+        }
+      }
+      return { el: nodeEl, circleEl, name: cleanTxt, person: personObj, id: personObj?.id };
+    });
+
+    // Сдвигаем супруга с краю, чтобы не разрывал родных братьев/сестёр
+    const rowsByParent = new Map();
+    mapped.forEach(m => {
+      const p = m.el.parentElement;
+      if (p && getComputedStyle(p).display.includes('flex')) {
+        if (!rowsByParent.has(p)) rowsByParent.set(p, []);
+        rowsByParent.get(p).push(m);
+      }
+    });
+
+    rowsByParent.forEach((rowItems, rowEl) => {
+      if (rowEl.dataset.rodSorted === '1' || rowItems.length < 3) return;
+      rowEl.dataset.rodSorted = '1';
+      const hasPar = x => Boolean(x.person && (x.person.father || x.person.mother || (x.person.parents && x.person.parents.length)));
+      for (let i = 0; i < rowItems.length - 1; i++) {
+        if (hasPar(rowItems[i]) && !hasPar(rowItems[i + 1]) && rowItems.slice(i + 2).some(hasPar)) {
+          rowEl.insertBefore(rowItems[i + 1].el, rowItems[i].el);
+        }
+      }
+    });
+
+    return { stage, mapped };
+  }
+
+  return { prepareNodes };
+})();
+</script>
+<!-- === ДВИЖОК S-ВЕТВЕЙ: ЧАСТЬ 2.3 (РИСОВАНИЕ ПЛАВНЫХ ДУГ И ПОДСВЕТКА) === -->
+<script>
+(function() {
+  const H = window.ROD_BZ_HELPERS;
+  const S = window.ROD_BZ_STAGE;
+  if (!H || !S) return;
+  const SVG_NS = 'http://w3.org';
+
+  function renderSmoothLinks() {
+    const res = S.prepareNodes();
+    if (!res) return;
+    const { stage, mapped } = res;
+
+    const stRect = stage.getBoundingClientRect();
+    const coords = new Map();
+
+    mapped.forEach(m => {
+      const r = m.el.getBoundingClientRect();
+      const cr = (m.circleEl || m.el).getBoundingClientRect();
+      const box = {
+        ...m,
+        cx: (cr.left + cr.width / 2) - stRect.left + stage.scrollLeft,
+        topY: cr.top - stRect.top + stage.scrollTop,
+        midCircleY: (cr.top + cr.height / 2) - stRect.top + stage.scrollTop,
+        botY: r.bottom - stRect.top + stage.scrollTop
+      };
+      if (m.id !== undefined) coords.set(String(m.id), box);
+      coords.set('name:' + m.name, box);
+      m.box = box;
+    });
+
+    function resolveRef(ref) {
+      if (!ref) return null;
+      if (typeof ref === 'object') ref = ref.id ?? ref.fio ?? ref.name;
+      if (coords.has(String(ref))) return coords.get(String(ref));
+      for (const m of mapped) if (H.sameName(String(ref), m.name)) return m.box;
+      return null;
+    }
+
+    let svg = stage.querySelector(':scope > svg.rod-bezier-overlay');
+    if (!svg) {
+      svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'rod-bezier-overlay');
+      stage.appendChild(svg);
+    }
+
+    const W = Math.max(stage.scrollWidth, stage.offsetWidth);
+    const Hh = Math.max(stage.scrollHeight, stage.offsetHeight);
+    svg.setAttribute('width', W);
+    svg.setAttribute('height', Hh);
+    svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`);
+    svg.innerHTML = '';
+
+    const drawnMarriages = new Set();
+    const unionCenters = new Map();
+    const linkRegistry = [];
+
+    // 1) Зелёный пунктир супругов и точка их союза
+    mapped.forEach(m => {
+      const p = m.person;
+      if (!p) return;
+      const spList = [].concat(p.spouses || [], p.spouse || [], p.wife || [], p.husband || [], p.partner || []).filter(Boolean);
+      spList.forEach(spRef => {
+        const spBox = resolveRef(spRef);
+        if (!spBox || spBox === m.box) return;
+        const pairKey = [m.name, spBox.name].sort().join('||');
+        if (drawnMarriages.has(pairKey)) return;
+        drawnMarriages.add(pairKey);
+
+        const y = (m.box.midCircleY + spBox.midCircleY) / 2;
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('class', 'rod-bz-spouse');
+        path.setAttribute('d', `M ${m.box.cx} ${y} L ${spBox.cx} ${y}`);
+        svg.appendChild(path);
+
+        const midX = (m.box.cx + spBox.cx) / 2;
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('class', 'rod-bz-dot');
+        dot.setAttribute('cx', midX);
+        dot.setAttribute('cy', y);
+        dot.setAttribute('r', '4.5');
+        svg.appendChild(dot);
+
+        unionCenters.set(pairKey, { x: midX, y });
+        linkRegistry.push({ el: path, members: new Set([m.el, spBox.el]) });
+      });
+    });
+
+    // 2) Плавные S-ветви от союза родителей к детям
+    mapped.forEach(child => {
+      const p = child.person;
+      if (!p) return;
+      const parRefs = [].concat(p.parents || [], p.father || [], p.mother || [], p.parentIds || []).filter(Boolean);
+      const parBoxes = [...new Set(parRefs.map(resolveRef).filter(Boolean))];
+      if (!parBoxes.length) return;
+
+      const childIsAbove = child.box.midCircleY < parBoxes[0].midCircleY;
+      let startX = parBoxes[0].cx;
+      let startY = childIsAbove ? parBoxes[0].topY : parBoxes[0].botY;
+
+      if (parBoxes.length >= 2) {
+        const pairKey = [parBoxes[0].name, parBoxes[1].name].sort().join('||');
+        const u = unionCenters.get(pairKey);
+        if (u) {
+          startX = u.x;
+          startY = u.y;
+        } else {
+          startX = (parBoxes[0].cx + parBoxes[1].cx) / 2;
+          startY = childIsAbove ? Math.min(parBoxes[0].topY, parBoxes[1].topY) : Math.max(parBoxes[0].botY, parBoxes[1].botY);
+        }
+      }
+
+      const endX = child.box.cx;
+      const endY = childIsAbove ? child.box.botY : child.box.topY;
+      const ctrlY = startY + (endY - startY) * 0.52;
+
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('class', 'rod-bz-line');
+      path.setAttribute('d', `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${startX.toFixed(1)} ${ctrlY.toFixed(1)}, ${endX.toFixed(1)} ${ctrlY.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`);
+      svg.appendChild(path);
+
+      linkRegistry.push({ el: path, members: new Set([child.el, ...parBoxes.map(b => b.el)]) });
+    });
+
+    // 3) Фокус своей ветки при наведении/тапе
+    mapped.forEach(m => {
+      m._rodLinks = linkRegistry.filter(item => item.members.has(m.el)).map(item => item.el);
+      if (m.el.dataset.rodBzHover === '1') return;
+      m.el.dataset.rodBzHover = '1';
+
+      m.el.addEventListener('mouseenter', () => {
+        stage.classList.add('rod-tree-dimmed');
+        (m._rodLinks || []).forEach(el => el.classList.add('active'));
+      });
+      m.el.addEventListener('mouseleave', () => {
+        stage.classList.remove('rod-tree-dimmed');
+        stage.querySelectorAll('.rod-bz-line.active, .rod-bz-spouse.active').forEach(x => x.classList.remove('active'));
+      });
+    });
+  }
+
+  setInterval(renderSmoothLinks, 750);
+  window.addEventListener('resize', renderSmoothLinks);
+})();
+</script>
 
 </body>
 </html>
