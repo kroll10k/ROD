@@ -2951,6 +2951,35 @@ setInterval(() => {
   setInterval(mountKinshipBox, 600);
 })();
 </script>
+ <style id="k-screen-cleanup">
+  /* Прячем вывалившийся блок «Что нового / Как пользоваться» со страницы, но не трогаем модалки */
+  .container > div:not(.modal):not([id*="Modal"]):not([id*="mod"]) {
+    overflow-x: hidden;
+  }
+</style>
+
+<script>
+(() => {
+  const hideLeakedGuide = () => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.closest("#nMod, .modal, [role='dialog']")) continue;
+      const txt = (node.textContent || "").trim();
+      if (
+        node.tagName === "DIV" &&
+        txt.startsWith("Что нового и что исправлено") &&
+        txt.includes("Как пользоваться:") &&
+        txt.length < 2500
+      ) {
+        node.style.setProperty("display", "none", "important");
+      }
+    }
+  };
+  hideLeakedGuide();
+  setInterval(hideLeakedGuide, 400);
+})();
+</script>     
 </body>
 </html>
 
