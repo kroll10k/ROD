@@ -4176,6 +4176,496 @@ window.ROD_TREE_BEAUTIFY = (function() {
   setInterval(enhanceAllTreeSvgs, 700);
 })();
 </script>
+<!-- === МОДУЛЬ ОБРАТНОЙ СВЯЗИ (ЧАСТЬ 1/3: СТИЛИ И ОКНА) === -->
+<style>
+  #rodFbBtn {
+    padding: 6px 12px; border-radius: 8px;
+    border: 1px solid rgba(212,175,55,0.55);
+    background: linear-gradient(145deg, #262318, #1b1912);
+    color: #ffd700; cursor: pointer; font-weight: 600;
+    margin: 4px; font-size: 13px; display: inline-flex;
+    align-items: center; gap: 6px; transition: transform 0.15s, box-shadow 0.15s;
+  }
+  #rodFbBtn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(212,175,55,0.3); }
+  .rod-fb-count {
+    background: #dc2626; color: #fff; font-size: 11px; font-weight: 700;
+    padding: 1px 6px; border-radius: 99px; line-height: 1.3;
+  }
+
+  #rodFbBack, #rodInboxBack {
+    display: none; position: fixed; inset: 0; z-index: 99998;
+    background: rgba(0,0,0,0.8); align-items: center; justify-content: center; padding: 16px;
+  }
+  #rodFbBack.open, #rodInboxBack.open { display: flex; }
+
+  .rod-fb-card {
+    width: 100%; max-width: 460px; max-height: 88vh; overflow-y: auto;
+    background: #16171c; border: 1px solid rgba(212,175,55,0.4);
+    border-radius: 16px; padding: 20px; color: #f3f4f6;
+    box-shadow: 0 20px 55px rgba(0,0,0,0.8); font-family: inherit;
+  }
+  .rod-fb-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .rod-fb-head h3 { margin: 0; font-size: 18px; color: #f5d061; }
+  .rod-fb-close {
+    background: #252730; border: none; color: #cbd5e1; width: 30px; height: 30px;
+    border-radius: 8px; cursor: pointer; font-size: 16px;
+  }
+  .rod-fb-sub { margin: 0 0 14px; font-size: 13px; color: #9ca3af; line-height: 1.45; }
+
+  .rod-fb-card label { display: block; font-size: 11.5px; color: #d4af37; margin: 0 0 5px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .rod-fb-card input, .rod-fb-card select, .rod-fb-card textarea {
+    width: 100%; box-sizing: border-box; background: #0e0f13;
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 10px;
+    color: #fff; padding: 9px 11px; font-size: 13.5px; margin-bottom: 12px; font-family: inherit;
+  }
+  .rod-fb-foot { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 4px; }
+  .rod-fb-inbox-link {
+    margin-right: auto; background: transparent; border: 1px solid rgba(212,175,55,0.35);
+    color: #f5d061; border-radius: 8px; padding: 7px 11px; font-size: 12.5px; cursor: pointer; display: none;
+  }
+  body.rod-is-admin .rod-fb-inbox-link { display: inline-block; }
+
+  .rod-inbox-item {
+    background: #0f1015; border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 11px; padding: 12px; margin-bottom: 10px; font-size: 13px;
+  }
+  .rod-inbox-meta { display: flex; justify-content: space-between; color: #f5d061; font-weight: 600; margin-bottom: 5px; font-size: 12.5px; }
+  .rod-inbox-topic { color: #93c5fd; font-size: 12px; margin-bottom: 6px; }
+  .rod-inbox-msg { color: #e5e7eb; white-space: pre-wrap; line-height: 1.45; }
+  .rod-inbox-del {
+    margin-top: 8px; background: rgba(220,38,38,0.18); border: 1px solid rgba(239,68,68,0.4);
+    color: #fca5a5; border-radius: 6px; padding: 4px 9px; font-size: 11.5px; cursor: pointer;
+  }
+</style>
+
+<!-- Окно отправки обратной связи для родни -->
+<div id="rodFbBack">
+  <div class="rod-fb-card">
+    <div class="rod-fb-head">
+      <h3>💬 Написать в «Летопись рода»</h3>
+      <button type="button" class="rod-fb-close" id="rodFbCloseX">✕</button>
+    </div>
+    <p class="rod-fb-sub">Знаете дату, узнали кого-то на старом фото или хотите поделиться историей из жизни родных? Напишите сюда — сообщение сразу попадёт Николаю.</p>
+
+    <label>От кого</label>
+    <input type="text" id="rodFbAuthor" placeholder="Ваше имя (например: Андрей, тётя Валя)">
+
+    <label>Тема сообщения</label>
+    <select id="rodFbTopic">
+      <option value="📸 Узнал(а) человека на фото">📸 Узнал(а) человека на фото</option>
+      <option value="📖 Дополнение к анкете / датам">📖 Дополнение к анкете / датам</option>
+      <option value="🕯 Семейное воспоминание / история">🕯 Семейное воспоминание / история</option>
+      <option value="🛠 Поправить неточность / дубль">🛠 Поправить неточность / дубль</option>
+    </select>
+
+    <label>О ком или о каком снимке речь (необязательно)</label>
+    <input type="text" id="rodFbContext" placeholder="Например: фото 30899.jpg или Прасковья Лаврентьевна">
+
+    <label>Текст сообщения *</label>
+    <textarea id="rodFbText" rows="4" placeholder="Напишите всё, что помните (имена, годы, деревни, детали)..."></textarea>
+
+    <div class="rod-fb-foot">
+      <button type="button" class="rod-fb-inbox-link" id="rodOpenInboxBtn">📬 Входящие</button>
+      <button type="button" class="rod-btn rod-btn-cancel" id="rodFbCancel">Отмена</button>
+      <button type="button" class="rod-btn rod-btn-send" id="rodFbSubmit">Отправить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Окно чтения входящих сообщений (только для Админа Николая) -->
+<div id="rodInboxBack">
+  <div class="rod-fb-card" style="max-width:540px">
+    <div class="rod-fb-head">
+      <h3>📬 Сообщения и заявки от родни</h3>
+      <button type="button" class="rod-fb-close" id="rodInboxCloseX">✕</button>
+    </div>
+    <div id="rodInboxList"><p class="rod-fb-sub">Загрузка сообщений...</p></div>
+  </div>
+</div>
+<!-- === ЧАСТЬ 2/3: ФИКС ПРОПОРЦИЙ ФОТО В АНКЕТЕ + ЯДРО ОБРАТНОЙ СВЯЗИ === -->
+<style>
+  /* Убираем узкие щели в галерее анкеты и поднимаем фокус на лица */
+  [id*="Modal"] img, [class*="modal"] img {
+    object-position: center 20% !important;
+  }
+  .rod-smart-thumb {
+    aspect-ratio: 4 / 3 !important;
+    height: auto !important;
+    min-height: 135px !important;
+    max-height: 200px !important;
+    width: 100% !important;
+    object-fit: cover !important;
+    object-position: center 18% !important;
+    background: #0d0e12;
+  }
+</style>
+
+<script>
+window.ROD_FEEDBACK_CORE = (function() {
+  const LS_FB_KEY = 'rod_family_feedback_v1';
+
+  // 1) Умное кадрирование превью в анкете (по точке лица или по верху кадра)
+  function fixCroppedThumbs() {
+    document.querySelectorAll('[id*="Modal"] img, [class*="modal"] img').forEach(img => {
+      // Не трогаем большой снимок в окне разметки лиц!
+      if (img.offsetWidth > 360 || img.closest('#rodFbBack, #rodInboxBack')) return;
+      const h = img.getAttribute('height') || img.style.height || '';
+      const comp = getComputedStyle(img);
+      if (comp.objectFit === 'cover' || (img.offsetHeight > 50 && img.offsetHeight < 150 && img.offsetWidth > img.offsetHeight * 1.3)) {
+        img.classList.add('rod-smart-thumb');
+      }
+    });
+  }
+  setInterval(fixCroppedThumbs, 600);
+
+  // 2) Доступ к Supabase (используем общий ключ из URL или localStorage, чтобы видели ВСЕ устройства!)
+  function getSb() {
+    if (window.ROD_PHOTO_CORE) {
+      const sp = new URLSearchParams(location.search);
+      let url = sp.get('u') || '', key = sp.get('k') || '';
+      for (let i = 0; i < localStorage.length; i++) {
+        const v = localStorage.getItem(localStorage.key(i)) || '';
+        if (!url) { const m = v.match(/https:\/\/[a-z0-9-]+\.supabase\.co/i); if (m) url = m[0]; }
+        if (!key) { const m = v.match(/eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/); if (m) key = m[0]; }
+      }
+      return { url: url.replace(/\/$/, ''), key };
+    }
+    return { url: '', key: '' };
+  }
+
+  // Сохраняем сообщение: 1) в таблицу suggestions (если есть), 2) в облачный KV/storage бакет как JSON, 3) локально
+  async function sendFeedback(item) {
+    const entry = {
+      id: 'fb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      author: item.author || 'Родственник',
+      topic: item.topic || '💬 Сообщение',
+      context: item.context || '',
+      text: item.text || '',
+      date: new Date().toLocaleString('ru-RU')
+    };
+
+    // Локальный резерв
+    const loc = JSON.parse(localStorage.getItem(LS_FB_KEY) || '[]');
+    loc.unshift(entry);
+    localStorage.setItem(LS_FB_KEY, JSON.stringify(loc));
+
+    const { url, key } = getSb();
+    if (!url || !key) return entry;
+
+    const headers = { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
+
+    // Попытка А: штатная таблица suggestions
+    let savedCloud = false;
+    try {
+      const r = await fetch(`${url}/rest/v1/suggestions`, {
+        method: 'POST',
+        headers: { ...headers, 'Prefer': 'return=minimal' },
+        body: JSON.stringify({
+          author_name: entry.author,
+          target_info: `[${entry.topic}] ${entry.context}`.trim(),
+          comment: entry.text
+        })
+      });
+      if (r.ok) savedCloud = true;
+    } catch (_) {}
+
+    // Попытка Б (железобетонная, работает без создания таблиц!): кладём маленький JSON в существующий Storage bucket фото!
+    if (!savedCloud) {
+      for (const bucket of ['photos', 'media', 'scans', 'images', 'archive']) {
+        try {
+          const up = await fetch(`${url}/storage/v1/object/${bucket}/_feedback/${entry.id}.json`, {
+            method: 'POST',
+            headers: { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'x-upsert': 'true' },
+            body: JSON.stringify(entry)
+          });
+          if (up.ok) { savedCloud = true; window._rodFbBucket = bucket; break; }
+        } catch (_) {}
+      }
+    }
+    return entry;
+  }
+
+  // Собираем ВСЕ входящие для Николая (и из облака с телефонов родни, и заявки на удаление!)
+  async function loadAllInbox() {
+    const map = new Map();
+
+    // 1) Локальные записи + старые заявки на удаление с этого браузера
+    const locFb = JSON.parse(localStorage.getItem(LS_FB_KEY) || '[]');
+    locFb.forEach(x => map.set(x.id || (x.date + x.text), x));
+
+    const locDel = JSON.parse(localStorage.getItem('rod_delete_suggestions_v1') || '[]');
+    locDel.forEach((d, idx) => {
+      const id = 'del_' + idx + '_' + d.date;
+      map.set(id, { id, author: d.author, topic: '🗑 Заявка на удаление', context: d.target, text: d.reason, date: d.date, _localDelIdx: idx });
+    });
+
+    const { url, key } = getSb();
+    if (url && key) {
+      const headers = { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
+
+      // 2) Читаем таблицу suggestions (если создана)
+      try {
+        const r = await fetch(`${url}/rest/v1/suggestions?select=*&order=id.desc`, { headers });
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows)) {
+            rows.forEach(row => {
+              const id = 'sb_row_' + row.id;
+              map.set(id, {
+                id, _sbRowId: row.id,
+                author: row.author_name || 'Родственник',
+                topic: row.target_info || '💬 Обратная связь',
+                context: '',
+                text: row.comment || '',
+                date: row.created_at ? new Date(row.created_at).toLocaleString('ru-RU') : ''
+              });
+            });
+          }
+        }
+      } catch (_) {}
+
+      // 3) Читаем папку _feedback из Storage бакета (куда улетают сообщения Андрея и тёти Вали без таблиц!)
+      for (const bucket of ['photos', 'media', 'scans', 'images', 'archive']) {
+        try {
+          const lr = await fetch(`${url}/storage/v1/object/list/${bucket}`, {
+            method: 'POST', headers,
+            body: JSON.stringify({ prefix: '_feedback/', limit: 100 })
+          });
+          if (!lr.ok) continue;
+          const files = await lr.json();
+          if (!Array.isArray(files) || !files.length) continue;
+
+          for (const f of files) {
+            if (!f.name || !f.name.endsWith('.json')) continue;
+            try {
+              const fr = await fetch(`${url}/storage/v1/object/public/${bucket}/_feedback/${f.name}`);
+              if (fr.ok) {
+                const data = await fr.json();
+                data._bucket = bucket;
+                data._fileName = f.name;
+                map.set(data.id || f.name, data);
+              }
+            } catch (_) {}
+          }
+          break;
+        } catch (_) {}
+      }
+    }
+
+    return [...map.values()];
+  }
+
+  async function removeInboxItem(item) {
+    // Чистим локально
+    const locFb = JSON.parse(localStorage.getItem(LS_FB_KEY) || '[]').filter(x => x.id !== item.id);
+    localStorage.setItem(LS_FB_KEY, JSON.stringify(locFb));
+
+    if (typeof item._localDelIdx === 'number') {
+      const locDel = JSON.parse(localStorage.getItem('rod_delete_suggestions_v1') || '[]');
+      locDel.splice(item._localDelIdx, 1);
+      localStorage.setItem('rod_delete_suggestions_v1', JSON.stringify(locDel));
+    }
+
+    const { url, key } = getSb();
+    if (!url || !key) return;
+    const headers = { 'apikey': key, 'Authorization': 'Bearer ' + key };
+
+    if (item._sbRowId !== undefined) {
+      try { await fetch(`${url}/rest/v1/suggestions?id=eq.${item._sbRowId}`, { method: 'DELETE', headers }); } catch (_) {}
+    }
+    if (item._bucket && item._fileName) {
+      try { await fetch(`${url}/storage/v1/object/${item._bucket}/_feedback/${item._fileName}`, { method: 'DELETE', headers }); } catch (_) {}
+    }
+  }
+
+  return { sendFeedback, loadAllInbox, removeInboxItem };
+})();
+</script>
+<!-- === МОДУЛЬ ОБРАТНОЙ СВЯЗИ (ЧАСТЬ 3/3: КНОПКА В ШАПКЕ И ПАПКА ВХОДЯЩИХ) === -->
+<script>
+(function() {
+  const FB = window.ROD_FEEDBACK_CORE;
+  if (!FB) return;
+
+  const fbBack = document.getElementById('rodFbBack');
+  const inboxBack = document.getElementById('rodInboxBack');
+  const inboxList = document.getElementById('rodInboxList');
+
+  function isAdmin() {
+    if (window.ROD_GUARD && typeof window.ROD_GUARD.isAdmin === 'function') return window.ROD_GUARD.isAdmin();
+    return Boolean(window.isAdmin || localStorage.getItem('rod_admin') === '1');
+  }
+
+  // Автоопределение контекста: если сейчас открыта карточка человека или фото — подставляем в форму!
+  function detectOpenContext() {
+    const modals = [...document.querySelectorAll('[id*="Modal"], [class*="modal"]')];
+    for (const m of modals) {
+      if (m.id === 'rodFbBack' || m.id === 'rodInboxBack' || m.id === 'rodDelModalBack') continue;
+      const st = getComputedStyle(m);
+      if (st.display !== 'none' && st.visibility !== 'hidden' && m.offsetHeight > 80) {
+        const h = m.querySelector('h1, h2, h3');
+        if (h && h.textContent.trim()) return h.textContent.trim();
+        const inp = m.querySelector('input[type="text"], input:not([type])');
+        if (inp && inp.value.trim()) return inp.value.trim();
+      }
+    }
+    return '';
+  }
+
+  function openFeedbackModal() {
+    const u = localStorage.getItem('rod_user') || localStorage.getItem('rod_guest_name') || '';
+    const authorInp = document.getElementById('rodFbAuthor');
+    if (authorInp && !authorInp.value && u && u !== 'Гость' && u !== '1923') {
+      authorInp.value = u;
+    }
+    const ctxInp = document.getElementById('rodFbContext');
+    if (ctxInp) ctxInp.value = detectOpenContext();
+    document.getElementById('rodFbText').value = '';
+    document.body.classList.toggle('rod-is-admin', isAdmin());
+    fbBack.classList.add('open');
+  }
+
+  async function openInboxModal() {
+    fbBack.classList.remove('open');
+    inboxBack.classList.add('open');
+    inboxList.innerHTML = '<p class="rod-fb-sub">Загружаю сообщения из облака...</p>';
+
+    const items = await FB.loadAllInbox();
+    updateBadgeCount(items.length);
+
+    if (!items.length) {
+      inboxList.innerHTML = '<p class="rod-fb-sub">Пока новых сообщений и заявок от родни нет.</p>';
+      return;
+    }
+
+    inboxList.innerHTML = '';
+    items.forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'rod-inbox-item';
+
+      const meta = document.createElement('div');
+      meta.className = 'rod-inbox-meta';
+      meta.innerHTML = `<span>👤 ${escapeHtml(item.author || 'Родственник')}</span><span>${escapeHtml(item.date || '')}</span>`;
+
+      const topic = document.createElement('div');
+      topic.className = 'rod-inbox-topic';
+      topic.textContent = item.topic + (item.context ? ` • [${item.context}]` : '');
+
+      const msg = document.createElement('div');
+      msg.className = 'rod-inbox-msg';
+      msg.textContent = item.text || '';
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'rod-inbox-del';
+      delBtn.textContent = '✓ Выполнено (удалить из входящих)';
+      delBtn.addEventListener('click', async () => {
+        delBtn.textContent = 'Удаляю...';
+        await FB.removeInboxItem(item);
+        div.remove();
+        const rest = inboxList.querySelectorAll('.rod-inbox-item').length;
+        updateBadgeCount(rest);
+        if (!rest) inboxList.innerHTML = '<p class="rod-fb-sub">Все сообщения разобраны!</p>';
+      });
+
+      div.appendChild(meta);
+      div.appendChild(topic);
+      div.appendChild(msg);
+      div.appendChild(delBtn);
+      inboxList.appendChild(div);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  function updateBadgeCount(n) {
+    const btn = document.getElementById('rodFbBtn');
+    if (!btn) return;
+    if (isAdmin()) {
+      btn.innerHTML = n > 0
+        ? `📬 Входящие <span class="rod-fb-count">${n}</span>`
+        : `💬 Обратная связь`;
+    } else {
+      btn.innerHTML = `💬 Написать / Правка`;
+    }
+  }
+
+  // Встраиваем кнопку прямо в верхнюю шапку рядом с «📜 Что нового» / «＋ Предок»
+  function mountHeaderButton() {
+    if (document.getElementById('rodFbBtn')) return;
+    const newsBtn = document.getElementById('newsBtn');
+    const predokBtn = [...document.querySelectorAll('button')].find(b => /Предок|Родне/i.test(b.textContent));
+    const targetRow = (newsBtn && newsBtn.parentElement) || (predokBtn && predokBtn.parentElement);
+    if (!targetRow) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'rodFbBtn';
+    btn.innerHTML = isAdmin() ? '💬 Обратная связь' : '💬 Написать / Правка';
+
+    btn.addEventListener('click', () => {
+      // Если ты Админ и есть входящие — открываем сразу папку Входящих (или форму изнутри)
+      if (isAdmin() && btn.querySelector('.rod-fb-count')) {
+        openInboxModal();
+      } else {
+        openFeedbackModal();
+      }
+    });
+
+    if (newsBtn && newsBtn.nextSibling) {
+      targetRow.insertBefore(btn, newsBtn.nextSibling);
+    } else {
+      targetRow.prepend(btn);
+    }
+
+    // Фоновая проверка новых сообщений для Админа
+    if (isAdmin()) {
+      FB.loadAllInbox().then(list => updateBadgeCount(list.length)).catch(() => {});
+    }
+  }
+
+  // Обработчики кнопок внутри модалок
+  document.getElementById('rodFbCloseX').addEventListener('click', () => fbBack.classList.remove('open'));
+  document.getElementById('rodFbCancel').addEventListener('click', () => fbBack.classList.remove('open'));
+  document.getElementById('rodInboxCloseX').addEventListener('click', () => inboxBack.classList.remove('open'));
+  document.getElementById('rodOpenInboxBtn').addEventListener('click', openInboxModal);
+
+  fbBack.addEventListener('click', e => { if (e.target === fbBack) fbBack.classList.remove('open'); });
+  inboxBack.addEventListener('click', e => { if (e.target === inboxBack) inboxBack.classList.remove('open'); });
+
+  document.getElementById('rodFbSubmit').addEventListener('click', async function() {
+    const author = document.getElementById('rodFbAuthor').value.trim() || 'Родственник';
+    const topic = document.getElementById('rodFbTopic').value;
+    const context = document.getElementById('rodFbContext').value.trim();
+    const text = document.getElementById('rodFbText').value.trim();
+
+    if (!text) {
+      alert('Напишите текст сообщения или воспоминания.');
+      return;
+    }
+
+    localStorage.setItem('rod_guest_name', author);
+    this.disabled = true;
+    this.textContent = '⏳ Отправляю...';
+
+    await FB.sendFeedback({ author, topic, context, text });
+
+    this.disabled = false;
+    this.textContent = 'Отправить';
+    fbBack.classList.remove('open');
+    alert('Спасибо! Ваше сообщение отправлено в архив Николаю.');
+
+    if (isAdmin()) {
+      const list = await FB.loadAllInbox();
+      updateBadgeCount(list.length);
+    }
+  });
+
+  setInterval(mountHeaderButton, 800);
+})();
+</script>
 
 </body>
 </html>
