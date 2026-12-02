@@ -2608,7 +2608,86 @@ setInterval(() => {
     renderSchema();
   }
 })();
-</script>     
+</script> 
+      <style id="k-pins-fix-css">
+  #k-tags-del-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0 6px;
+  }
+  #k-tags-del-bar:empty {
+    display: none !important;
+  }
+  #k-tags-del-bar [data-k-del-idx] {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+    margin-left: 2px !important;
+  }
+</style>
+
+<script>
+(() => {
+  // 1. Перехватываем клик по .face-pin на уровне window (раньше старого окна замены метки)
+  window.addEventListener("click", e => {
+    const pin = e.target.closest(".face-pin");
+    if (!pin) return;
+
+    const isTouch = window.matchMedia("(hover: none)").matches;
+    if (isTouch && !pin.classList.contains("k-show")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      document.querySelectorAll(".face-pin.k-show").forEach(p => p.classList.remove("k-show"));
+      pin.classList.add("k-show");
+      return;
+    }
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const pinName = pin.textContent.replace("×", "").trim();
+    const pList = (typeof persons !== "undefined" && Array.isArray(persons)) ? persons : [];
+    const tags = (typeof activePhoto !== "undefined" && activePhoto && Array.isArray(activePhoto.tags)) ? activePhoto.tags : [];
+
+    // Ищем точный тег по координатам или имени
+    const tag = tags.find(t =>
+      (pin.style.left === t.x + "%" && pin.style.top === t.y + "%") ||
+      String(t.name || t.personName || "").trim() === pinName
+    );
+
+    let target = tag ? pList.find(p => String(p.id) === String(tag.personId)) : null;
+    if (!target) {
+      const low = pinName.toLowerCase();
+      target = pList.find(p => String(p.name || "").trim().toLowerCase() === low);
+    }
+
+    if (target && typeof openPersonCard === "function") {
+      if (typeof closeModal === "function") closeModal("photoModal");
+      openPersonCard(target.id);
+    } else if (typeof toast === "function") {
+      toast("Анкета не найдена: " + pinName);
+    }
+  }, true);
+
+  // 2. Держим плашки с красным крестиком строго внутри #photoModal и прячем, если меток нет
+  setInterval(() => {
+    const modal = document.getElementById("photoModal");
+    document.querySelectorAll("#k-tags-del-bar").forEach(bar => {
+      if (!modal || !modal.contains(bar) || !modal.classList.contains("open")) {
+        bar.remove();
+        return;
+      }
+      if (!bar.children.length) {
+        bar.style.display = "none";
+      } else {
+        bar.style.display = "flex";
+      }
+    });
+  }, 300);
+})();
+</script>
 </body>
 </html>
 
