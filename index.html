@@ -5614,6 +5614,282 @@ window.ROD_BZ_STAGE = (function() {
   setInterval(syncMobileTree, 800);
 })();
 </script>
+<!-- === ЖИВАЯ ЛЕНТА ВРЕМЕНИ С ИСТОРИЕЙ И ПЕРЕКЛИЧКОЙ ПОКОЛЕНИЙ (ЧАСТЬ 1/2: СТИЛИ И ЭПОХИ) === -->
+<style>
+  .rod-tl-card {
+    padding: 11px 14px !important;
+    margin-bottom: 9px !important;
+    border-radius: 11px !important;
+    background: rgba(255, 255, 255, 0.035) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    line-height: 1.45 !important;
+  }
+  .rod-tl-card.epoch {
+    background: linear-gradient(135deg, rgba(212, 175, 55, 0.13), rgba(25, 22, 14, 0.9)) !important;
+    border-left: 3.5px solid #ffd700 !important;
+    border-color: rgba(212, 175, 55, 0.32) !important;
+  }
+  .rod-tl-card.birth { border-left: 3px solid #34d399 !important; }
+  .rod-tl-card.death { border-left: 3px solid #9ca3af !important; opacity: 0.92; }
+  .rod-tl-card.feat  { border-left: 3px solid #f87171 !important; background: rgba(239, 68, 68, 0.07) !important; }
+
+  .rod-tl-top { font-size: 13.8px; color: #f3f4f6; }
+  .rod-tl-year { color: #ffd700; font-weight: 800; margin-right: 6px; font-size: 14.5px; }
+  .rod-tl-bridge {
+    margin-top: 5px;
+    font-size: 12.2px;
+    color: #93c5fd;
+    padding-left: 10px;
+    border-left: 2px solid rgba(147, 197, 253, 0.35);
+  }
+  .rod-tl-card.epoch .rod-tl-bridge {
+    color: #fde68a;
+    border-left-color: rgba(253, 230, 138, 0.45);
+  }
+</style>
+
+<script>
+window.ROD_EPOCH_BASE = [
+  { year: 1772, icon: '👑', title: 'Первый раздел Речи Посполитой — белорусские земли начинают входить в Российскую империю' },
+  { year: 1795, icon: '🗺', title: 'Третий раздел Речи Посполитой — Минская и Виленская губернии на карте империи' },
+  { year: 1812, icon: '⚔️', title: 'Наполеон идёт через Беларусь на Москву, а зимой его армия тонет на Березине' },
+  { year: 1831, icon: '🔥', title: 'Шляхетское восстание 1830–1831 гг. и разбор шляхты в западных губерниях' },
+  { year: 1858, icon: '📜', title: 'Десятая народная перепись (ревизская сказка) — последний подушный список перед волей' },
+  { year: 1861, icon: '⛓', title: 'Отмена крепостного права Александром II — крестьяне выходят на волю со своими фамилиями' },
+  { year: 1873, icon: '🚂', title: 'Через Бобруйск и Сморгонь пускают Либаво-Роменскую железную дорогу — мир ускоряется' },
+  { year: 1897, icon: '📊', title: 'Первая всеобщая перепись населения Российской империи' },
+  { year: 1905, icon: '⚡', title: 'Первая русская революция и манифест о свободах и веротерпимости' },
+  { year: 1914, icon: '🪖', title: 'Грянула Первая мировая война — мужиков из волостей забирают в царские полки' },
+  { year: 1917, icon: '🚩', title: 'Крушение империи, две революции и последняя подворная перепись деревень' },
+  { year: 1920, icon: '🗡', title: 'Советско-польская война и Рижский мир — граница режет Беларусь пополам на 19 лет' },
+  { year: 1930, icon: '🌾', title: 'Сплошная коллективизация и раскулачивание крепких крестьянских дворов' },
+  { year: 1939, icon: '🤝', title: 'Воссоединение Западной Беларуси (Сморгонщины) с БССР, начало Второй мировой' },
+  { year: 1941, icon: '🎖', title: '22 июня — начало Великой Отечественной войны, оккупация Беларуси и уход на фронт' },
+  { year: 1944, icon: '🚀', title: 'Операция «Багратион» — освобождение Паричей, Бобруйска, Сморгони и Минска' },
+  { year: 1945, icon: '🎆', title: '9 Мая — Великая Победа! Фронтовики возвращаются поднимать дома из пепла' },
+  { year: 1961, icon: '🛸', title: 'Юрий Гагарин летит в космос, а в деревнях проводят электричество и радио' },
+  { year: 1986, icon: '☢️', title: 'Авария на Чернобыльской АЭС — тяжёлое эхо накрывает Гомельскую область' },
+  { year: 1991, icon: '🏛', title: 'Распад СССР — начинается новейшая история независимых стран и молодых семей' }
+];
+</script>
+<!-- === ЖИВАЯ ЛЕНТА ВРЕМЕНИ С ИСТОРИЕЙ И ПЕРЕКЛИЧКОЙ ПОКОЛЕНИЙ (ЧАСТЬ 2/2: ДВИЖОК СВЯЗОК) === -->
+<script>
+(function() {
+  const EPOCHS = window.ROD_EPOCH_BASE || [];
+
+  function extractYearsPair(p) {
+    const raw = [
+      p.birth, p.birthYear, p.born, p.bdate,
+      p.years, p.dates, p.life,
+      p.death, p.deathYear, p.died, p.ddate
+    ].filter(Boolean).join(' | ');
+
+    const bDirect = String(p.birth || p.birthYear || p.born || p.bdate || '').match(/\b(1[6-9]\d{2}|20\d{2})\b/);
+    const dDirect = String(p.death || p.deathYear || p.died || p.ddate || '').match(/\b(1[6-9]\d{2}|20\d{2})\b/);
+
+    const lifeStr = String(p.years || p.dates || p.life || '');
+    const allInLife = [...lifeStr.matchAll(/\b(1[6-9]\d{2}|20\d{2})\b/g)].map(m => parseInt(m[1], 10));
+
+    let b = bDirect ? parseInt(bDirect[1], 10) : (allInLife[0] || null);
+    let d = dDirect ? parseInt(dDirect[1], 10) : (allInLife.length > 1 ? allInLife[1] : null);
+
+    // Если записано «? — 1853» (известен только год смерти)
+    if (allInLife.length === 1 && /^[?\s—–-]+(1[6-9]\d{2}|20\d{2})/.test(lifeStr.trim())) {
+      b = null;
+      d = allInLife[0];
+    }
+    return { b, d };
+  }
+
+  function ageWord(n) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return 'лет';
+    if (b > 1 && b < 5) return 'года';
+    if (b === 1) return 'год';
+    return 'лет';
+  }
+
+  function shortName(fio) {
+    const w = (fio || '').replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(Boolean);
+    return w.slice(0, 2).join(' ') || fio;
+  }
+
+  function getPeopleDB() {
+    if (window.ROD_BZ_HELPERS && typeof window.ROD_BZ_HELPERS.extractFamilyDB === 'function') {
+      return window.ROD_BZ_HELPERS.extractFamilyDB().people || [];
+    }
+    for (const k of Object.keys(window)) {
+      try {
+        const v = window[k];
+        if (Array.isArray(v) && v.length && v[0] && (v[0].fio || v[0].name || v[0].fullName)) return v;
+        if (v && typeof v === 'object' && Array.isArray(v.people)) return v.people;
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  // Находим, кто из рода жил в конкретном году и сколько им было лет
+  function aliveAtYear(year, roster, excludeFio) {
+    return roster.filter(r => {
+      if (!r.b || r.fio === excludeFio) return false;
+      const age = year - r.b;
+      if (age < 0 || age > 92) return false;
+      if (r.d && year > r.d) return false;
+      return true;
+    }).map(r => ({ ...r, age: year - r.b }));
+  }
+
+  function buildRichTimeline() {
+    const titleEl = [...document.querySelectorAll('h2, h3, h4, div, b, span')].find(el =>
+      el.children.length <= 1 && /Лента времени рода/i.test(el.textContent || '') && el.offsetHeight > 0
+    );
+    if (!titleEl) return;
+
+    const modalBox = titleEl.closest('div')?.parentElement || titleEl.parentElement;
+    if (!modalBox || modalBox.dataset.rodRichTl === '1') return;
+
+    const allDivs = [...modalBox.querySelectorAll('div')];
+    const sampleRow = allDivs.find(d => d.children.length <= 3 && /^(1\d{3}|20\d{2}|NaN)\s*[—–-]/.test((d.textContent || '').trim()));
+    if (!sampleRow || !sampleRow.parentElement) return;
+
+    const listWrap = sampleRow.parentElement;
+    const rawPeople = getPeopleDB();
+
+    // Собираем чистый реестр людей с датами (без дублей кандидатов)
+    const seenPeople = new Set();
+    const roster = [];
+    rawPeople.forEach(p => {
+      if (!p || typeof p !== 'object') return;
+      const fio = (p.fio || p.name || p.fullName || '').trim();
+      if (!fio || seenPeople.has(fio)) return;
+      seenPeople.add(fio);
+      const { b, d } = extractYearsPair(p);
+      roster.push({ fio, short: shortName(fio), b, d, raw: p });
+    });
+
+    const minBirth = Math.min(...roster.map(r => r.b || 9999), 1800);
+    const events = [];
+
+    // 1) Исторические эпохи + живая привязка: сколько лет тогда было нашим предкам!
+    EPOCHS.forEach(ep => {
+      if (ep.year < minBirth - 30) return;
+      const witnesses = aliveAtYear(ep.year, roster, '');
+      let bridge = '';
+      if (witnesses.length) {
+        // Выбираем до 3 самых показательных свидетелей эпохи (старшего и молодых)
+        witnesses.sort((a, b) => b.age - a.age);
+        const picks = witnesses.length <= 3
+          ? witnesses
+          : [witnesses[0], witnesses[Math.floor(witnesses.length / 2)], witnesses[witnesses.length - 1]];
+        const parts = picks.map(w =>
+          w.age === 0 ? `${w.short} только родился(ась)` : `${w.short} (${w.age} ${ageWord(w.age)})`
+        );
+        bridge = `👥 Наши современники событий: ${parts.join(', ')}${witnesses.length > 3 ? ` и ещё ${witnesses.length - 3} из рода` : ''}.`;
+      }
+      events.push({ year: ep.year, kind: 'epoch', icon: ep.icon, text: ep.title, bridge, order: 1 });
+    });
+
+    // 2) Рождения, уходы и боевые/жизненные вехи с перекличкой между родственниками!
+    roster.forEach(person => {
+      if (person.b) {
+        const alive = aliveAtYear(person.b, roster, person.fio);
+        let bridge = '';
+
+        // Проверяем, не ушёл ли кто-то в этот же год или годом ранее (смена поколений!)
+        const sameYearPass = roster.find(other => other.fio !== person.fio && other.d && Math.abs(other.d - person.b) <= 1);
+        if (sameYearPass) {
+          bridge = `🔄 Эстафета рода: почти одновременно (${sameYearPass.d} г.) уходит ${sameYearPass.short}, и в семье появляется новая жизнь.`;
+        } else if (alive.length) {
+          alive.sort((a, b) => b.age - a.age);
+          const elder = alive[0];
+          const peer = alive[alive.length - 1];
+          if (elder && elder !== peer && peer.age <= 15) {
+            bridge = `🌿 В этот год старейшине в роду (${elder.short}) уже ${elder.age} ${ageWord(elder.age)}, а младшему ребёнку (${peer.short}) — ${peer.age} ${ageWord(peer.age)}.`;
+          } else if (elder) {
+            bridge = `🌿 На момент рождения в живых ${alive.length} чел. из известных в древе (старшему — ${elder.short} — ${elder.age} ${ageWord(elder.age)}).`;
+          }
+        }
+        events.push({
+          year: person.b,
+          kind: 'birth',
+          icon: '👶',
+          text: `Рождение: <b>${person.fio}</b>`,
+          bridge,
+          order: 2
+        });
+      }
+
+      if (person.d && person.d !== person.b) {
+        const lived = person.b ? (person.d - person.b) : null;
+        const youngAlive = aliveAtYear(person.d, roster, person.fio).filter(w => w.age <= 25);
+        let bridge = lived ? `Прожил(а) ${lived} ${ageWord(lived)}` : '';
+
+        if (person.b && person.b <= 1914 && person.d >= 1945) {
+          bridge += (bridge ? ' — ' : '') + 'свидетель царской эпохи, двух мировых войн и послевоенного возрождения.';
+        } else if (youngAlive.length) {
+          const kids = youngAlive.slice(-2).map(k => `${k.short} (${k.age} ${ageWord(k.age)})`).join(', ');
+          bridge += (bridge ? '. ' : '') + `Успел(а) застать младшее поколение: ${kids}.`;
+        }
+
+        events.push({
+          year: person.d,
+          kind: 'death',
+          icon: '🕯',
+          text: `Уход из жизни: <b>${person.fio}</b>`,
+          bridge,
+          order: 4
+        });
+      }
+
+      // Личные вехи («＋ Веха жизни»: призыв 1941, госпиталь 1917, ордена 1943–1945 и т.д.)
+      const vehi = person.raw.events || person.raw.milestones || person.raw.timeline || person.raw.vehi || [];
+      if (Array.isArray(vehi)) {
+        vehi.forEach(ev => {
+          const ym = String(ev.year || ev.date || ev.period || '').match(/\b(1[6-9]\d{2}|20\d{2})\b/);
+          const desc = (ev.title || ev.text || ev.desc || ev.description || '').trim();
+          if (!ym || !desc) return;
+          const ey = parseInt(ym[1], 10);
+          const pAge = person.b ? ey - person.b : null;
+          events.push({
+            year: ey,
+            kind: 'feat',
+            icon: '🎖',
+            text: `<b>${person.short}</b>${pAge > 0 ? ` (${pAge} ${ageWord(pAge)})` : ''}: ${desc}`,
+            bridge: '',
+            order: 3
+          });
+        });
+      }
+    });
+
+    // Сортируем строго по году, внутри одного года: Эпоха → Рождение → Веха → Уход
+    events.sort((a, b) => a.year - b.year || a.order - b.order);
+
+    listWrap.innerHTML = '';
+    events.forEach(ev => {
+      const card = document.createElement('div');
+      card.className = `rod-tl-card ${ev.kind}`;
+      card.innerHTML =
+        `<div class="rod-tl-top"><span class="rod-tl-year">${ev.year}</span> ${ev.icon} ${ev.text}</div>` +
+        (ev.bridge ? `<div class="rod-tl-bridge">${ev.bridge}</div>` : '');
+      listWrap.appendChild(card);
+    });
+
+    modalBox.dataset.rodRichTl = '1';
+  }
+
+  setInterval(() => {
+    const titleEl = [...document.querySelectorAll('h2, h3, h4, div, b, span')].find(el =>
+      el.children.length <= 1 && /Лента времени рода/i.test(el.textContent || '')
+    );
+    if (!titleEl || titleEl.offsetHeight === 0) {
+      document.querySelectorAll('[data-rod-rich-tl="1"]').forEach(el => { el.dataset.rodRichTl = '0'; });
+    } else {
+      buildRichTimeline();
+    }
+  }, 400);
+})();
+</script>
 
 </body>
 </html>
