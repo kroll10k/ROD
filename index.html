@@ -6826,6 +6826,339 @@ window.ROD_EPOCH_BASE = [
   setInterval(wireUploadControls, 1500);
 })();
 </script>
+<!-- === ROD_LENA_BUILD_1_OF_4 (Ядро сборки карточек и связей) === -->
+<script>
+(function() {
+  const DONE_KEY = 'rod_lena_full_v3_done';
+  if (localStorage.getItem(DONE_KEY) === '1') return;
+  if (!(window.isAdmin === true || localStorage.getItem('rod_admin') === '1')) return;
+
+  const PERSONS_KEY = 'chronicle_persons';
+  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
+  function getMeta(p) {
+    if (!Array.isArray(p.stories)) p.stories = [];
+    let m = p.stories.find(s => s && s.type === 'meta');
+    if (!m) {
+      m = { type: 'meta', links: [], quote: '', avatar: '', burial: '', maiden: '' };
+      p.stories.unshift(m);
+    }
+    if (!Array.isArray(m.links)) m.links = [];
+    return m;
+  }
+
+  function upsertCard(list, matchFn, cfg) {
+    let p = list.find(x => x && matchFn(norm(x.name), norm(x.years), x));
+    if (!p) {
+      p = {
+        id: cfg.id, gen: cfg.gen, branch: cfg.branch || 'wife',
+        name: cfg.name, years: cfg.years || '', location: cfg.location || '',
+        bio: cfg.bio || '', archive_note: '', parents: [], children: [],
+        stories: [{ type: 'meta', links: [], quote: '', avatar: '', burial: '', maiden: cfg.maiden || '' }],
+        created_at: new Date().toISOString()
+      };
+      list.push(p);
+    } else {
+      p.gen = cfg.gen;
+      if (cfg.branch) p.branch = cfg.branch;
+      if (cfg.name && cfg.forceName) p.name = cfg.name;
+      if (cfg.years) p.years = cfg.years;
+      if (cfg.location && !p.location) p.location = cfg.location;
+      if (cfg.bio && !p.bio) p.bio = cfg.bio;
+      if (cfg.maiden) getMeta(p).maiden = cfg.maiden;
+    }
+    return p;
+  }
+
+  function link(a, b, roleBforA) {
+    if (!a || !b || a.id === b.id) return;
+    const mA = getMeta(a), mB = getMeta(b);
+    mA.links = mA.links.filter(l => l && String(l.id) !== String(b.id));
+    mB.links = mB.links.filter(l => l && String(l.id) !== String(a.id));
+    const back = roleBforA === 'parent' ? 'child' : roleBforA === 'child' ? 'parent' : roleBforA;
+    mA.links.push({ id: b.id, role: roleBforA });
+    mB.links.push({ id: a.id, role: back });
+  }
+
+  function unlink(a, b) {
+    if (a && b) {
+      getMeta(a).links = getMeta(a).links.filter(l => l && String(l.id) !== String(b.id));
+      getMeta(b).links = getMeta(b).links.filter(l => l && String(l.id) !== String(a.id));
+    }
+  }
+
+  function siblings(arr) {
+    const v = arr.filter(Boolean);
+    for (let i = 0; i < v.length; i++) {
+      for (let j = i + 1; j < v.length; j++) link(v[i], v[j], 'sibling');
+    }
+  }
+
+  window.__ROD_LB3__ = { DONE_KEY, PERSONS_KEY, norm, getMeta, upsertCard, link, unlink, siblings };
+})();
+</script>
+<!-- === ROD_LENA_BUILD_2_OF_4 (Персоны 1–3 колен) === -->
+<script>
+(function() {
+  const B = window.__ROD_LB3__;
+  if (!B || localStorage.getItem(B.DONE_KEY) === '1') return;
+
+  B.buildGen1to3 = function(list) {
+    const { upsertCard } = B;
+
+    // 1-е колено
+    const daugh    = upsertCard(list, (n,y,p) => p.id === 'daughter' || n.includes('аполлинария') || n.includes('апполинария'),
+      { id: 'daughter', gen: 1, branch: 'union', name: 'Кузьмич Аполлинария Николаевна', forceName: true, years: '30.10.2026' });
+    const artemida = upsertCard(list, n => n.includes('артемида') || (n.includes('лещевич') && n.includes('ярослав')),
+      { id: 'lesh_artemida_2026', gen: 1, branch: 'wife', name: 'Лещевич Артемида Артёмовна', forceName: true, years: '31.08.2026' });
+    const nastyaB  = upsertCard(list, n => n.includes('анастасия') && n.includes('беницевич'),
+      { id: 'ben_anastasia_g1', gen: 1, branch: 'wife', name: 'Беницевич Анастасия' });
+
+    // 2-е колено
+    const kolya   = upsertCard(list, (n,y,p) => p.id === 'user' || n.includes('николай юрьевич'),
+      { id: 'user', gen: 2, branch: 'direct', name: 'Николай Юрьевич Кузьмич', years: '03.08.1992' });
+    const lena    = upsertCard(list, (n,y,p) => p.id === 'wife_lena' || n.includes('елена иосифовна'),
+      { id: 'wife_lena', gen: 2, branch: 'wife', name: 'Кузьмич Елена Иосифовна', forceName: true, years: '14.07.1993', maiden: 'Беницевич' });
+    const liza    = upsertCard(list, n => n.includes('елизавета') && (n.includes('лещевич') || n.includes('беницевич') || n.includes('иосифовна')),
+      { id: 'lesh_elizabeth_2000', gen: 2, branch: 'wife', name: 'Лещевич Елизавета Иосифовна', forceName: true, years: '08.02.2000', maiden: 'Беницевич' });
+    const artem   = upsertCard(list, n => n.includes('лещевич') && (n.includes('артем') || n.includes('артём')),
+      { id: 'lesh_artem_g2', gen: 2, branch: 'wife', name: 'Лещевич Артём' });
+    const katya   = upsertCard(list, n => n.includes('екатерина') && (n.includes('беницевич') || n.includes('иосифовна')),
+      { id: 'ben_ekaterina_2005', gen: 2, branch: 'wife', name: 'Беницевич Екатерина Иосифовна', forceName: true, years: '25.08.2005' });
+    const oksanaV = upsertCard(list, n => n.includes('оксана вацлавовна'),
+      { id: 'ben_oksana_vac', gen: 2, branch: 'wife', name: 'Беницевич Оксана Вацлавовна' });
+    const yuliaV  = upsertCard(list, n => n.includes('юлия вацлавовна'),
+      { id: 'ben_yulia_vac', gen: 2, branch: 'wife', name: 'Беницевич Юлия Вацлавовна' });
+    const danilaT = upsertCard(list, n => n.includes('данила тадеушевич'),
+      { id: 'ben_danila_tad', gen: 2, branch: 'wife', name: 'Беницевич Данила Тадеушевич' });
+
+    // 3-е колено
+    const iosif    = upsertCard(list, n => n.includes('иосиф') && n.includes('беницевич'),
+      { id: 'ben_iosif_1966', gen: 3, branch: 'wife', name: 'Беницевич Иосиф Вацлавович', forceName: true, years: '19.06.1966', location: 'Сморгонь' });
+    const inna     = upsertCard(list, n => n.includes('инна') && n.includes('беницевич'),
+      { id: 'ben_inna_1974', gen: 3, branch: 'wife', name: 'Беницевич Инна Юрьевна', forceName: true, years: '29.05.1974', location: 'Сморгонь', maiden: 'Гируть' });
+    const vaclavJr = upsertCard(list, n => n.includes('вацлав вацлавович'),
+      { id: 'ben_vaclav_jr', gen: 3, branch: 'wife', name: 'Беницевич Вацлав Вацлавович', forceName: true });
+    const valyaVac = upsertCard(list, (n,y,p) => p.id === 'ben_valentina_vac' || (p.branch === 'wife' && n.includes('валентина') && !n.includes('иван')),
+      { id: 'ben_valentina_vac', gen: 3, branch: 'wife', name: 'Беницевич Валентина' });
+    const tadeush  = upsertCard(list, n => n.includes('тадеуш') && n.includes('беницевич'),
+      { id: 'ben_tadeush_g3', gen: 3, branch: 'wife', name: 'Беницевич Тадеуш Владиславович', bio: 'Архитектор' });
+    const oksanaR  = upsertCard(list, n => n.includes('оксана николаевна'),
+      { id: 'ben_oksana_rom', gen: 3, branch: 'wife', name: 'Беницевич Оксана Николаевна', bio: 'Зубной техник', maiden: 'Романчик' });
+    const ivanVl   = upsertCard(list, n => n.includes('иван владиславович'),
+      { id: 'ben_ivan_vlad', gen: 3, branch: 'wife', name: 'Беницевич Иван Владиславович' });
+    const valyaIv  = upsertCard(list, (n,y,p) => p.id === 'ben_valentina_iv',
+      { id: 'ben_valentina_iv', gen: 3, branch: 'wife', name: 'Беницевич Валентина (супруга Ивана)' });
+
+    return {
+      daugh, artemida, nastyaB, kolya, lena, liza, artem, katya, oksanaV, yuliaV, danilaT,
+      iosif, inna, vaclavJr, valyaVac, tadeush, oksanaR, ivanVl, valyaIv
+    };
+  };
+})();
+</script>
+<!-- === ROD_LENA_BUILD_3_OF_4 (Персоны 4–9 колен) === -->
+<script>
+(function() {
+  const B = window.__ROD_LB3__;
+  if (!B || localStorage.getItem(B.DONE_KEY) === '1') return;
+
+  B.buildGen4to9 = function(list) {
+    const { upsertCard } = B;
+
+    // 4-е колено
+    const vaclavSr   = upsertCard(list, n => n.includes('вацлав викентьевич') || (n.includes('вацлав') && !n.includes('вацлавович') && n.includes('беницевич')),
+      { id: 'ben_vaclav_1930', gen: 4, branch: 'wife', name: 'Беницевич Вацлав Викентьевич', forceName: true, years: '23.03.1930', location: 'д. Постарини-3' });
+    const vladislava = upsertCard(list, n => n.includes('владислава') && !n.includes('мизуло') && !n.includes('владимира'),
+      { id: 'ben_vladislava_pas', gen: 4, branch: 'wife', name: 'Беницевич Владислава', forceName: true, location: 'д. Постарини-3', maiden: 'Пастернак' });
+    const ivan1917   = upsertCard(list, n => (n.includes('иван') && n.includes('1917')) || n.includes('иван (ян)') || n.includes('иван(ян)'),
+      { id: 'ben_ivan_1917', gen: 4, branch: 'wife', name: 'Беницевич Иван (Ян) Викентьевич', years: '1917 – погиб в ВОВ', bio: 'Погиб на войне.' });
+    const yanina29   = upsertCard(list, n => n.includes('янина') && n.includes('беницевич'),
+      { id: 'ben_yanina_1929', gen: 4, branch: 'wife', name: 'Беницевич Янина (Мария) Викентьевна', years: '1929 – ?' });
+    const vlad1921   = upsertCard(list, n => (n.includes('владимир') && n.includes('владислав')) || (n.includes('владислав') && n.includes('беницевич') && !n.includes('владиславович')),
+      { id: 'ben_vladimir_1921', gen: 4, branch: 'wife', name: 'Беницевич Владимир (Владислав) Викентьевич', years: '1921 – ?', bio: 'Участник ВОВ, колхозник.' });
+    const vladMiz    = upsertCard(list, (n,y,p) => p.id === 'ben_vladislava_miz' || n.includes('мизуло'),
+      { id: 'ben_vladislava_miz', gen: 4, branch: 'wife', name: 'Беницевич Владислава (супруга Владимира)', bio: 'Доярка.', maiden: 'Мизуло' });
+    const yuriyG     = upsertCard(list, n => n.includes('гируть') && n.includes('юрий'),
+      { id: 'girut_yuriy_g4', gen: 4, branch: 'wife', name: 'Гируть Юрий' });
+    const terezaG    = upsertCard(list, n => n.includes('тереза') && (n.includes('гируть') || n.includes('леонард')),
+      { id: 'girut_tereza_g4', gen: 4, branch: 'wife', name: 'Гируть Тереза Леонардовна' });
+
+    // 5–9 колена (прямая архивная вертикаль через Антона 1854 и Клеменса 1826)
+    const vikentiyA = upsertCard(list, n => n.includes('викентий антонович') || (n.includes('викентий') && n.includes('беницевич') && !n.includes('александр')),
+      { id: 'ben_vikentiy_1882', gen: 5, branch: 'wife', name: 'Беницевич Викентий Антонович', forceName: true, years: 'ок. 1882 – ок. 1946', location: 'д. Постарини-3' });
+    const salomea   = upsertCard(list, n => n.includes('саломея') || n.includes('соломея'),
+      { id: 'ben_salomea_1875', gen: 5, branch: 'wife', name: 'Беницевич Саломея', forceName: true, years: '1875 – ?', location: 'д. Постарини-3' });
+
+    const anton     = upsertCard(list, n => (n.includes('антон') || n.includes('antoni')) && n.includes('беницевич'),
+      { id: 'ben_anton_1854', gen: 6, branch: 'wife', name: 'Беницевич Антон Клементьевич', forceName: true, years: '1854 – ?', location: 'Ошмянский уезд' });
+
+    const klemens   = upsertCard(list, n => n.includes('клеменс') || n.includes('klemens'),
+      { id: 'ben_klemens_1826', gen: 7, branch: 'wife', name: 'Беницевич Клеменс Сильвестрович', forceName: true, years: 'ок. 1826 – ?', location: 'Ошмянский уезд' });
+    const petronela = upsertCard(list, n => n.includes('петронел') || n.includes('petronel'),
+      { id: 'ben_petronela_1831', gen: 7, branch: 'wife', name: 'Беницевич Петронелла', forceName: true, years: 'ок. 1831 – ?', maiden: 'Ракович' });
+
+    const sylwester = upsertCard(list, n => n.includes('сильвестр') || n.includes('sylwester'),
+      { id: 'ben_sylwester_1805', gen: 8, branch: 'wife', name: 'Беницевич Сильвестр Игнатьевич', forceName: true, years: '1805 – после 1859', location: 'Ошмянский уезд' });
+    const helenaW   = upsertCard(list, (n,y,p) => p.id === 'ben_helena_1799' || (n.includes('беницевич елена') && !n.includes('иосифовна')),
+      { id: 'ben_helena_1799', gen: 8, branch: 'wife', name: 'Беницевич Елена', years: 'ок. 1799 – 1859', maiden: 'Вышомирская' });
+
+    const ignacy    = upsertCard(list, n => n.includes('игнатий') || n.includes('ignacy'),
+      { id: 'ben_ignacy_1759', gen: 9, branch: 'wife', name: 'Беницевич Игнатий', forceName: true, years: 'ок. 1759 – 1832', location: 'Ошмянский уезд' });
+    const annaB     = upsertCard(list, (n,y,p) => p.id === 'ben_anna_1853' || n === 'беницевич анна',
+      { id: 'ben_anna_1853', gen: 9, branch: 'wife', name: 'Беницевич Анна', years: '? – 1853', maiden: 'Богданович' });
+
+    return {
+      vaclavSr, vladislava, ivan1917, yanina29, vlad1921, vladMiz, yuriyG, terezaG,
+      vikentiyA, salomea, anton, klemens, petronela, sylwester, helenaW, ignacy, annaB
+    };
+  };
+})();
+</script>
+<!-- === ROD_LENA_BUILD_4_OF_4 (Расстановка всех связей по семьям и сохранение) === -->
+<script>
+(function() {
+  const B = window.__ROD_LB3__;
+  if (!B || localStorage.getItem(B.DONE_KEY) === '1') return;
+
+  setTimeout(async function() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(B.PERSONS_KEY) || '[]'); } catch (e) {}
+    if (!list.length) return;
+
+    // 1. Убираем ошибочные карточки Александра (1832), Викентия Александровича (1858) и Марианны Гиль
+    const dropWrong = list.filter(p =>
+      ['ben_vikentiy_1858', 'ben_alexander_1832', 'ben_marianna_1832'].includes(p.id) ||
+      /викентий\s+александрович|александр\s+сильвестрович/i.test(p.name) ||
+      (/марианна/i.test(p.name) && /гиль/i.test(B.getMeta(p).maiden || p.name))
+    );
+    const dropIds = new Set(dropWrong.map(x => String(x.id)));
+    list = list.filter(p => !dropIds.has(String(p.id)));
+
+    // Возвращаем Клеменса, Петронеллу и Антона, если их старые ID попали в список удалённых
+    for (const tk of ['rod_deleted_ids_v1', 'rod_deleted_ids_v2']) {
+      try {
+        const s = new Set(JSON.parse(localStorage.getItem(tk) || '[]'));
+        for (const wid of dropIds) s.add(wid);
+        for (const p of list) {
+          if (/клеменс|петронел|антон/i.test(p.name)) s.delete(String(p.id));
+        }
+        localStorage.setItem(tk, JSON.stringify([...s]));
+      } catch (e) {}
+    }
+
+    // 2. Создаём / обновляем все узлы 1–9 колен
+    const g13 = B.buildGen1to3(list);
+    const g49 = B.buildGen4to9(list);
+    const N = Object.assign({}, g13, g49);
+    const { link, unlink, siblings, getMeta } = B;
+
+    const byId = new Map(list.map(p => [p.id, p]));
+    for (const p of list) {
+      getMeta(p).links = getMeta(p).links.filter(l => l && l.id && l.id !== p.id && byId.has(l.id));
+    }
+
+    // Отвязываем Валентину (3-е колено) от деда Вацлава Викентьевича (4-е колено)
+    unlink(N.vaclavSr, N.valyaVac);
+    unlink(N.iosif, N.valyaVac);
+
+    // 3. Связываем семьи строго по сканам Елены:
+    // Семья Николая и Елены -> Аполлинария
+    link(N.kolya, N.lena, 'spouse');
+    link(N.daugh, N.kolya, 'parent');
+    link(N.daugh, N.lena, 'parent');
+
+    // Семья Елизаветы и Артёма -> Артемида
+    link(N.liza, N.artem, 'spouse');
+    link(N.artemida, N.liza, 'parent');
+    link(N.artemida, N.artem, 'parent');
+
+    // Дети Иосифа Вацлавовича и Инны Юрьевны (Елена, Елизавета, Екатерина)
+    link(N.iosif, N.inna, 'spouse');
+    for (const ch of [N.lena, N.liza, N.katya]) {
+      link(ch, N.iosif, 'parent');
+      link(ch, N.inna, 'parent');
+    }
+    siblings([N.lena, N.liza, N.katya]);
+
+    // Семья дяди Вацлава Вацлавовича и Валентины -> Оксана (дочь Анастасия) и Юлия
+    link(N.vaclavJr, N.valyaVac, 'spouse');
+    for (const ch of [N.oksanaV, N.yuliaV]) {
+      link(ch, N.vaclavJr, 'parent');
+      link(ch, N.valyaVac, 'parent');
+    }
+    siblings([N.oksanaV, N.yuliaV]);
+    link(N.nastyaB, N.oksanaV, 'parent');
+
+    // Родители Инны Юрьевны -> Юрий и Тереза Гируть
+    link(N.yuriyG, N.terezaG, 'spouse');
+    link(N.inna, N.yuriyG, 'parent');
+    link(N.inna, N.terezaG, 'parent');
+
+    // Дети Вацлава Викентьевича и Владиславы (Пастернак) -> Иосиф и Вацлав Вацлавович
+    link(N.vaclavSr, N.vladislava, 'spouse');
+    for (const ch of [N.iosif, N.vaclavJr]) {
+      link(ch, N.vaclavSr, 'parent');
+      link(ch, N.vladislava, 'parent');
+    }
+    siblings([N.iosif, N.vaclavJr]);
+
+    // Ветка брата деда: Владимир (Владислав) 1921 + Владислава (Мизуло) -> Тадеуш (+ Оксана -> Данила) и Иван (+ Валентина)
+    link(N.vlad1921, N.vladMiz, 'spouse');
+    for (const ch of [N.tadeush, N.ivanVl]) {
+      link(ch, N.vlad1921, 'parent');
+      link(ch, N.vladMiz, 'parent');
+    }
+    siblings([N.tadeush, N.ivanVl]);
+    link(N.tadeush, N.oksanaR, 'spouse');
+    link(N.danilaT, N.tadeush, 'parent');
+    link(N.danilaT, N.oksanaR, 'parent');
+    link(N.ivanVl, N.valyaIv, 'spouse');
+
+    // 5-е колено: Викентий Антонович (1882) + Саломея (1875) -> дети Вацлав (1930), Иван (1917), Владимир (1921), Янина (1929)
+    link(N.vikentiyA, N.salomea, 'spouse');
+    for (const ch of [N.vaclavSr, N.ivan1917, N.vlad1921, N.yanina29]) {
+      link(ch, N.vikentiyA, 'parent');
+      link(ch, N.salomea, 'parent');
+    }
+    siblings([N.vaclavSr, N.ivan1917, N.vlad1921, N.yanina29]);
+
+    // 6 -> 7 -> 8 -> 9 колена (Антон 1854 -> Клеменс 1826 + Петронелла -> Сильвестр 1805 + Елена -> Игнатий 1759 + Анна)
+    link(N.vikentiyA, N.anton, 'parent');
+
+    link(N.klemens, N.petronela, 'spouse');
+    link(N.anton, N.klemens, 'parent');
+    link(N.anton, N.petronela, 'parent');
+
+    link(N.sylwester, N.helenaW, 'spouse');
+    link(N.klemens, N.sylwester, 'parent');
+    link(N.klemens, N.helenaW, 'parent');
+
+    link(N.ignacy, N.annaB, 'spouse');
+    link(N.sylwester, N.ignacy, 'parent');
+    link(N.sylwester, N.annaB, 'parent');
+
+    // 4. Сохраняем локально + в Supabase и ставим отметку готовности
+    window.__ROD_INTERNAL_SAVE__ = true;
+    localStorage.setItem(B.PERSONS_KEY, JSON.stringify(list));
+    window.__ROD_INTERNAL_SAVE__ = false;
+    localStorage.setItem(B.DONE_KEY, '1');
+
+    const html = document.documentElement.innerHTML;
+    const u = (html.match(/https:\/\/[a-z0-9]+\.supabase\.co/i) || [])[0] || window.SUPABASE_URL;
+    const k = (html.match(/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/) || [])[0] || window.SUPABASE_KEY;
+    if (u && k) {
+      const headers = { apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' };
+      for (const wid of dropIds) {
+        try { await fetch(`${u}/rest/v1/persons?id=eq.${encodeURIComponent(wid)}`, { method: 'DELETE', headers }); } catch (e) {}
+      }
+      try { await fetch(`${u}/rest/v1/persons`, { method: 'POST', headers, body: JSON.stringify(list) }); } catch (e) {}
+    }
+
+    location.reload();
+  }, 1300);
+})();
+</script>
 
 </body>
 </html>
