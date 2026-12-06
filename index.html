@@ -6066,6 +6066,189 @@ window.ROD_EPOCH_BASE = [
   setInterval(patchVisibleTimeline, 300);
 })();
 </script>
+<!-- === ПЕРЕКРЫТИЕ БЕЗ УДАЛЕНИЯ СТАРОГО КОДА: ЗАЩИТА 3-ГО КОЛЕНА + ЖИВАЯ МОДАЛКА ЛЕНТЫ === -->
+<script>
+(function() {
+  // 1) Ставим «щит» на все карточки Древа, чтобы старый скрипт их мгновенно пропускал!
+  function shieldAllTreeCards() {
+    document.querySelectorAll('div, section, article, main').forEach(el => {
+      // Если внутри элемента есть заголовок колена или сетка карточек — блокируем старый патч
+      const inTimelineModal = el.closest('[data-is-true-tl-modal="1"]');
+      if (!inTimelineModal) {
+        el.dataset.rodTlPatched = '1';
+      }
+    });
+  }
+
+  // Запускаем щит сразу и держим на быстром пульсе
+  shieldAllTreeCards();
+  setInterval(shieldAllTreeCards, 80);
+
+  // Если старый скрипт успел испортить карточку ДО первого тика при загрузке — один раз мягко перерисуем Древо
+  setTimeout(() => {
+    const brokenInTree = [...document.querySelectorAll('.rod-tl-card')].find(c => !c.closest('[data-is-true-tl-modal="1"]'));
+    if (brokenInTree) {
+      const treeTab = [...document.querySelectorAll('button, div[onclick]')].find(b => /Древо рода/i.test(b.textContent || ''));
+      if (treeTab) treeTab.click();
+    }
+  }, 450);
+
+  // 2) Отрисовываем сагу СТРОГО внутри настоящего модального окна «⏳ Лента времени рода»
+  const EPOCHS = window.ROD_EPOCH_BASE || [];
+
+  function ageWord(n) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return 'лет';
+    if (b > 1 && b < 5) return 'года';
+    return b === 1 ? 'год' : 'лет';
+  }
+
+  function shortName(fio) {
+    return (fio || '').replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 2).join(' ') || fio;
+  }
+
+  function getTrueModalBox() {
+    const hdr = [...document.querySelectorAll('h1, h2, h3, h4, b, strong, div, span')].find(el => {
+      if (el.offsetHeight === 0 || el.children.length > 2) return false;
+      const t = (el.textContent || '').trim();
+      return t === '⏳ Лента времени рода' || t === 'Лента времени рода';
+    });
+    if (!hdr) return null;
+
+    let box = hdr.parentElement;
+    while (box && box !== document.body) {
+      const st = getComputedStyle(box);
+      if (box.offsetWidth < window.innerWidth * 0.96 && box.offsetHeight > 150 && !/\d-е колено/i.test(box.innerText || '')) {
+        if (st.position === 'fixed' || (box.parentElement && getComputedStyle(box.parentElement).position === 'fixed')) {
+          box.dataset.isTrueTlModal = '1';
+          return box;
+        }
+      }
+      box = box.parentElement;
+    }
+    return null;
+  }
+
+  function collectPeople(modalBox) {
+    const map = new Map();
+    function add(fio, yrs, vehi) {
+      fio = (fio || '').trim();
+      if (!fio || fio.length < 3 || /крепостного|мировая|СССР|Наполеон/i.test(fio)) return;
+      const k = fio.toLowerCase().replace(/ё/g, 'е');
+      const m = String(yrs || '').match(/\b(1[6-9]\d{2}|20\d{2})\b/g);
+      let b = m && m[0] ? parseInt(m[0], 10) : null;
+      let d = m && m[1] ? parseInt(m[1], 10) : null;
+      if (m && m.length === 1 && /^[?\s—–-]+(1[6-9]\d{2}|20\d{2})/.test(String(yrs || '').trim())) {
+        b = null; d = parseInt(m[0], 10);
+      }
+      const prev = map.get(k);
+      if (!prev || (!prev.b && b)) map.set(k, { fio, short: shortName(fio), b, d, vehi: Array.isArray(vehi) ? vehi : [] });
+    }
+
+    for (let i = 0; i < localStorage.length; i++) {
+      try {
+        const raw = localStorage.getItem(localStorage.key(i));
+        if (!raw || (raw[0] !== '{' && raw[0] !== '[')) continue;
+        const walk = n => {
+          if (!n || typeof n !== 'object') return;
+          if (Array.isArray(n)) { n.forEach(walk); return; }
+          const nm = n.fio || n.name || n.fullName || '';
+          const yr = [n.birth, n.birthYear, n.born, n.years, n.dates, n.life, n.death, n.deathYear].filter(Boolean).join(' - ');
+          if (nm && (yr || n.gen !== undefined || n.line || n.parents)) add(nm, yr, n.events || n.milestones || n.vehi || n.timeline);
+          Object.values(n).forEach(v => { if (v && typeof v === 'object') walk(v); });
+        };
+        walk(JSON.parse(raw));
+      } catch (_) {}
+    }
+
+    document.querySelectorAll('div, article').forEach(c => {
+      if ((modalBox && modalBox.contains(c)) || c.offsetWidth < 160 || c.offsetHeight > 420) return;
+      const lines = (c.innerText || '').trim().split('\n').map(s => s.trim()).filter(Boolean);
+      const nm = lines.find(l => /^[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+/.test(l) && !/колено|Линия|ветвь|Правка/i.test(l));
+      const yr = lines.find(l => /\b(1[7-9]\d{2}|20\d{2})\b/.test(l) && !/Правка/i.test(l)) || '';
+      if (nm && yr) add(nm, yr, []);
+    });
+
+    return [...map.values()];
+  }
+
+  function renderCleanModalTimeline() {
+    const modal = getTrueModalBox();
+    if (!modal) return;
+
+    const sampleRow = [...modal.querySelectorAll('div')].find(d =>
+      d.children.length <= 3 && /^(1861|1914|1941|NaN)\s*[—–-]/.test((d.textContent || '').trim())
+    );
+    if (!sampleRow || !sampleRow.parentElement) return;
+
+    const listWrap = sampleRow.parentElement;
+    if (listWrap.dataset.rodOverrideDone === '1') return;
+
+    const roster = collectPeople(modal);
+    const minB = Math.min(...roster.map(r => r.b || 9999), 1805);
+    const items = [];
+
+    const aliveAt = (yr, skip) => roster
+      .filter(r => r.b && r.fio !== skip && (yr - r.b >= 0) && (yr - r.b <= 90) && (!r.d || yr <= r.d))
+      .map(r => ({ ...r, age: yr - r.b }));
+
+    EPOCHS.forEach(ep => {
+      if (ep.year < minB - 35) return;
+      const wit = aliveAt(ep.year, '').sort((a, b) => b.age - a.age);
+      let bridge = '';
+      if (wit.length) {
+        const show = wit.length <= 3 ? wit : [wit[0], wit[Math.floor(wit.length / 2)], wit[wit.length - 1]];
+        bridge = `👥 Современники из рода: ${show.map(w => w.age === 0 ? `${w.short} (младенец)` : `${w.short} (${w.age} ${ageWord(w.age)})`).join(', ')}${wit.length > 3 ? ` и ещё ${wit.length - 3} чел.` : ''}.`;
+      }
+      items.push({ year: ep.year, kind: 'epoch', icon: ep.icon, html: ep.title, bridge, ord: 1 });
+    });
+
+    roster.forEach(p => {
+      if (p.b) {
+        const al = aliveAt(p.b, p.fio).sort((a, b) => b.age - a.age);
+        const passed = roster.find(x => x.fio !== p.fio && x.d && Math.abs(x.d - p.b) <= 1);
+        let bridge = '';
+        if (passed) bridge = `🔄 Смена поколений: рядом (${passed.d} г.) уходит ${passed.short}, и рождается ${p.short}.`;
+        else if (al.length) {
+          const e = al[0], y = al[al.length - 1];
+          bridge = e !== y
+            ? `🌿 В семье живут: старший(ая) ${e.short} (${e.age} ${ageWord(e.age)}) и младший(ая) ${y.short} (${y.age} ${ageWord(y.age)}).`
+            : `🌿 В этот год в живых ${e.short} (${e.age} ${ageWord(e.age)}).`;
+        }
+        items.push({ year: p.b, kind: 'birth', icon: '👶', html: `Рождение: <b>${p.fio}</b>`, bridge, ord: 2 });
+      }
+      if (p.d && p.d !== p.b) {
+        const lv = p.b ? p.d - p.b : null;
+        let bridge = lv ? `Жизненный путь: ${lv} ${ageWord(lv)}.` : '';
+        if (p.b && p.b <= 1914 && p.d >= 1945) bridge += ' Прошёл(ла) царскую эпоху и две мировые войны.';
+        items.push({ year: p.d, kind: 'death', icon: '🕯', html: `Память: <b>${p.fio}</b>`, bridge, ord: 4 });
+      }
+      (p.vehi || []).forEach(ev => {
+        const ym = String(ev.year || ev.date || ev.period || '').match(/\b(1[6-9]\d{2}|20\d{2})\b/);
+        const desc = (ev.title || ev.text || ev.desc || ev.description || '').trim();
+        if (ym && desc) {
+          const y = parseInt(ym[1], 10);
+          const ag = p.b ? y - p.b : 0;
+          items.push({ year: y, kind: 'feat', icon: '🎖', html: `<b>${p.short}</b>${ag > 0 ? ` (${ag} ${ageWord(ag)})` : ''}: ${desc}`, bridge: '', ord: 3 });
+        }
+      });
+    });
+
+    items.sort((a, b) => a.year - b.year || a.ord - b.ord);
+    listWrap.innerHTML = '';
+    items.forEach(it => {
+      const d = document.createElement('div');
+      d.className = `rod-tl-card ${it.kind}`;
+      d.innerHTML = `<div class="rod-tl-top"><span class="rod-tl-year">${it.year}</span> ${it.icon} ${it.html}</div>` +
+        (it.bridge ? `<div class="rod-tl-bridge">${it.bridge}</div>` : '');
+      listWrap.appendChild(d);
+    });
+    listWrap.dataset.rodOverrideDone = '1';
+  }
+
+  setInterval(renderCleanModalTimeline, 250);
+})();
+</script>
 
 </body>
 </html>
