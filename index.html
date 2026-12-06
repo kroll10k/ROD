@@ -6249,6 +6249,448 @@ window.ROD_EPOCH_BASE = [
   setInterval(renderCleanModalTimeline, 250);
 })();
 </script>
+<!-- === ROD_ETERNAL_DELETE_AND_CHRONO (Блок 1/2: Ядро вечного удаления) === -->
+<script>
+(function() {
+  if (window.__ROD_CHRONO_FIX__) return;
+  window.__ROD_CHRONO_FIX__ = true;
+
+  const TOMB_KEY = 'rod_deleted_ids_v1';
+  const PERSONS_KEY = 'chronicle_persons';
+
+  const isAdm = () => window.isAdmin === true || localStorage.getItem('rod_admin') === '1';
+
+  function getTombs() {
+    try { return new Set(JSON.parse(localStorage.getItem(TOMB_KEY) || '[]')); }
+    catch (e) { return new Set(); }
+  }
+  function addTomb(id) {
+    if (!id) return;
+    const s = getTombs();
+    s.add(String(id));
+    localStorage.setItem(TOMB_KEY, JSON.stringify([...s]));
+  }
+
+  // Автопоиск конфига Supabase прямо из кода страницы
+  function getSbCreds() {
+    const html = document.documentElement.innerHTML;
+    const u = html.match(/https:\/\/[a-z0-9]+\.supabase\.co/i);
+    const k = html.match(/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+    return {
+      url: window.SUPABASE_URL || window.sbUrl || (u ? u[0] : ''),
+      key: window.SUPABASE_KEY || window.SUPABASE_ANON_KEY || window.sbKey || (k ? k[0] : '')
+    };
+  }
+
+  async function sbDeletePerson(id) {
+    const { url, key } = getSbCreds();
+    if (!url || !key || !id) return;
+    const headers = { apikey: key, Authorization: 'Bearer ' + key, Prefer: 'return=minimal' };
+    for (const tbl of ['persons', 'chronicle_persons', 'people']) {
+      try {
+        await fetch(`${url}/rest/v1/${tbl}?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers });
+      } catch (e) {}
+    }
+  }
+
+  async function sbUpsertPersons(list) {
+    const { url, key } = getSbCreds();
+    if (!url || !key || !Array.isArray(list) || !list.length) return;
+    const headers = {
+      apikey: key,
+      Authorization: 'Bearer ' + key,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal'
+    };
+    try {
+      await fetch(`${url}/rest/v1/persons`, { method: 'POST', headers, body: JSON.stringify(list) });
+    } catch (e) {}
+  }
+
+  // Вырезает удалённые ID из массива карточек и чистит битые ссылки внутри stories.links
+  function purgeList(arr) {
+    if (!Array.isArray(arr)) return arr;
+    const tombs = getTombs();
+    if (!tombs.size) return arr;
+    const filtered = arr.filter(p => p && !tombs.has(String(p.id)));
+    for (const p of filtered) {
+      if (Array.isArray(p.stories)) {
+        for (const st of p.stories) {
+          if (st && st.type === 'meta' && Array.isArray(st.links)) {
+            st.links = st.links.filter(l => l && !tombs.has(String(l.id)) && String(l.id) !== String(p.id));
+          }
+        }
+      }
+    }
+    return filtered;
+  }
+
+  // Перехват fetch: не даём облаку вернуть удалённые карточки обратно после F5
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init) {
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    const method = ((init && init.method) || 'GET').toUpperCase();
+
+    // Если штатный код шлёт DELETE персоны — запоминаем ID в вечный карантин
+    if (method === 'DELETE' && /\/rest\/v1\/(persons|chronicle_persons)/i.test(urlStr)) {
+      const m = urlStr.match(/[?&]id=eq\.([^&]+)/);
+      if (m && isAdm()) addTomb(decodeURIComponent(m[1]));
+    }
+
+    const resp = await origFetch(input, init);
+    if (method === 'GET' && /\/rest\/v1\/(persons|chronicle_persons)/i.test(urlStr)) {
+      const tombs = getTombs();
+      if (tombs.size) {
+        try {
+          const clone = resp.clone();
+          const data = await clone.json();
+          if (Array.isArray(data)) {
+            const clean = purgeList(data);
+            return new Response(JSON.stringify(clean), {
+              status: resp.status,
+              statusText: resp.statusText,
+              headers: resp.headers
+            });
+          }
+        } catch (e) {}
+      }
+    }
+    return resp;
+  };
+
+  // Страховка localStorage: при любой перезаписи chronicle_persons сравниваем, кого удалил админ
+  const origSetItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(k, v) {
+    if (k === PERSONS_KEY && typeof v === 'string') {
+      try {
+        const nextArr = JSON.parse(v);
+        if (Array.isArray(nextArr)) {
+          if (isAdm() && !window.__ROD_INTERNAL_SAVE__) {
+            const prevRaw = localStorage.getItem(PERSONS_KEY);
+            if (prevRaw) {
+              const prevArr = JSON.parse(prevRaw);
+              const nextIds = new Set(nextArr.map(x => String(x.id)));
+              for (const oldP of prevArr) {
+                if (oldP && oldP.id && !nextIds.has(String(oldP.id))) {
+                  addTomb(oldP.id);
+                  sbDeletePerson(oldP.id);
+                }
+              }
+            }
+          }
+          const cleaned = purgeList(nextArr);
+          return origSetItem.call(this, k, JSON.stringify(cleaned));
+        }
+      } catch (e) {}
+    }
+    return origSetItem.call(this, k, v);
+  };
+
+  // Чистим текущую локальную базу сразу при старте
+  try {
+    const raw = localStorage.getItem(PERSONS_KEY);
+    if (raw) {
+      window.__ROD_INTERNAL_SAVE__ = true;
+      localStorage.setItem(PERSONS_KEY, JSON.stringify(purgeList(JSON.parse(raw))));
+      window.__ROD_INTERNAL_SAVE__ = false;
+    }
+  } catch (e) {}
+
+  window.__ROD_DB_TOOLS__ = { addTomb, sbDeletePerson, sbUpsertPersons, purgeList, PERSONS_KEY, isAdm };
+})();
+</script>
+<!-- === ROD_CHRONO_2A (Помощники связей и зачистка дублей) === -->
+<script>
+(function() {
+  const T = window.__ROD_DB_TOOLS__;
+  if (!T) return;
+
+  function getMeta(p) {
+    if (!Array.isArray(p.stories)) p.stories = [];
+    let m = p.stories.find(s => s && s.type === 'meta');
+    if (!m) {
+      m = { type: 'meta', links: [], quote: '', avatar: '', burial: '', maiden: '' };
+      p.stories.unshift(m);
+    }
+    if (!Array.isArray(m.links)) m.links = [];
+    return m;
+  }
+
+  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
+  function linkPair(byId, idA, idB, roleOfBForA) {
+    const A = byId.get(idA), B = byId.get(idB);
+    if (!A || !B || idA === idB) return;
+    const mA = getMeta(A), mB = getMeta(B);
+    mA.links = mA.links.filter(l => l && String(l.id) !== String(idB));
+    mB.links = mB.links.filter(l => l && String(l.id) !== String(idA));
+    const back = roleOfBForA === 'parent' ? 'child' : roleOfBForA === 'child' ? 'parent' : roleOfBForA;
+    mA.links.push({ id: idB, role: roleOfBForA });
+    mB.links.push({ id: idA, role: back });
+  }
+
+  function unlinkPair(byId, idA, idB) {
+    const A = byId.get(idA), B = byId.get(idB);
+    if (A) getMeta(A).links = getMeta(A).links.filter(l => l && String(l.id) !== String(idB));
+    if (B) getMeta(B).links = getMeta(B).links.filter(l => l && String(l.id) !== String(idA));
+  }
+
+  async function cleanDupsAndSides(list, dropSide) {
+    const removed = [];
+    const kill = async (id, label) => {
+      if (!id) return;
+      T.addTomb(id);
+      await T.sbDeletePerson(id);
+      list = list.filter(p => String(p.id) !== String(id));
+      removed.push(label || id);
+    };
+
+    const innas = list.filter(p => /беницевич/i.test(p.name) && /инна/i.test(p.name));
+    if (innas.length > 1) {
+      innas.sort((a, b) => {
+        const sc = x => (x.location ? 2 : 0) + (getMeta(x).maiden ? 2 : 0) + (x.id === 'p_1794821482815' ? 3 : 0);
+        return sc(b) - sc(a);
+      });
+      const keep = innas[0];
+      for (let i = 1; i < innas.length; i++) {
+        for (const l of getMeta(innas[i]).links) {
+          if (l && l.id && l.id !== keep.id && !getMeta(keep).links.some(k => k.id === l.id)) {
+            getMeta(keep).links.push(l);
+          }
+        }
+        await kill(innas[i].id, `Дубль: ${innas[i].name}`);
+      }
+    }
+
+    if (dropSide) {
+      const sides = list.filter(p =>
+        /клеменс|klemens|петронел|petronel|ракович|rakowicz/i.test(p.name) ||
+        (/беницевич\s+антон|антон\s+беницевич/i.test(p.name) && /1854/.test(String(p.years || '')))
+      );
+      for (const sp of sides) await kill(sp.id, `Боковая ветвь: ${sp.name}`);
+    }
+
+    return { list: T.purgeList(list), removed };
+  }
+
+  window.__ROD_CHRONO_STEP1__ = { T, getMeta, norm, linkPair, unlinkPair, cleanDupsAndSides };
+})();
+</script>
+<!-- === ROD_CHRONO_2B (Прямая лестница предков и распутывание ролей) === -->
+<script>
+(function() {
+  const S = window.__ROD_CHRONO_STEP1__;
+  if (!S) return;
+  const { getMeta, norm, linkPair, unlinkPair } = S;
+
+  function alignDirectTree(list) {
+    const findP = fn => list.find(p => p && fn(norm(p.name), norm(p.years), p));
+    const ensureP = (fn, def) => {
+      let p = findP(fn);
+      if (!p) {
+        p = {
+          id: def.id, gen: def.gen, branch: def.branch || 'wife',
+          name: def.name, years: def.years || '', location: def.location || '',
+          bio: '', archive_note: '', parents: [], children: [],
+          stories: [{ type: 'meta', links: [], quote: '', avatar: '', burial: '', maiden: def.maiden || '' }],
+          created_at: new Date().toISOString()
+        };
+        list.push(p);
+      } else {
+        p.gen = def.gen;
+        if (def.branch) p.branch = def.branch;
+        if (!p.years && def.years) p.years = def.years;
+        if (!p.location && def.location) p.location = def.location;
+        if (def.maiden && !getMeta(p).maiden) getMeta(p).maiden = def.maiden;
+      }
+      return p;
+    };
+
+    const daugh   = findP((n, y, p) => p.id === 'daughter' || n.includes('аполлинария'));
+    const kolya   = findP((n, y, p) => p.id === 'user' || (n.includes('николай юрьевич') && n.includes('кузьмич')));
+    const lena    = findP((n, y, p) => p.id === 'wife_lena' || n.includes('елена иосифовна'));
+    const iosif   = findP(n => n.includes('иосиф') && n.includes('беницевич'));
+    const inna    = findP(n => n.includes('инна') && n.includes('беницевич'));
+    const vaclavV = findP(n => n.includes('вацлав викентьевич') || (n.includes('вацлав') && !n.includes('вацлавович') && n.includes('беницевич')));
+    const valyaB  = findP((n, y, p) => p.branch === 'wife' && n.includes('валентина') && !n.includes('новицк'));
+    const yuriyG  = findP(n => n.includes('гируть') && n.includes('юрий'));
+    const terezaG = findP(n => n.includes('тереза') && (n.includes('гируть') || n.includes('леонард')));
+
+    const vikentiy  = ensureP(n => (n.includes('викентий') || n.includes('wincenty')) && !n.includes('вацлав'),
+      { id: 'ben_vikentiy_1858', gen: 5, name: 'Беницевич Викентий Александрович', years: '1858', location: 'Ошмянский уезд' });
+    const alexander = ensureP(n => (n.includes('александр') || n.includes('alexander')) && (n.includes('беницевич') || n.includes('сильвестр')),
+      { id: 'ben_alexander_1832', gen: 6, name: 'Беницевич Александр Сильвестрович', years: '1832 – 1878', location: 'Ошмянский уезд' });
+    const marianna  = ensureP(n => n.includes('марианна') && (n.includes('гиль') || n.includes('беницевич')),
+      { id: 'ben_marianna_1832', gen: 6, name: 'Беницевич Марианна', years: 'ок. 1832', maiden: 'Гиль' });
+    const sylwester = ensureP(n => n.includes('сильвестр') || n.includes('sylwester'),
+      { id: 'ben_sylwester_1805', gen: 7, name: 'Беницевич Сильвестр Игнатьевич', years: '1805 – после 1859', location: 'Ошмянский уезд' });
+    const helenaW   = ensureP(n => (n.includes('елена') || n.includes('helena')) && (n.includes('вышомир') || n.includes('wyszomir')),
+      { id: 'ben_helena_1799', gen: 7, name: 'Беницевич Елена', years: 'ок. 1799 – 1859', maiden: 'Вышомирская' });
+    const ignacy    = ensureP((n, y) => (n.includes('игнатий') || n.includes('ignacy')) && !y.includes('1843') && !y.includes('1864'),
+      { id: 'ben_ignacy_1759', gen: 8, name: 'Беницевич Игнатий', years: 'ок. 1759 – 1832', location: 'Ошмянский уезд' });
+    const annaB     = ensureP(n => n.includes('анна') && (n.includes('богданович') || n.includes('bohdanowicz')),
+      { id: 'ben_anna_1853', gen: 8, name: 'Беницевич Анна', years: '? – 1853', maiden: 'Богданович' });
+
+    if (daugh) daugh.gen = 1;
+    if (kolya) kolya.gen = 2;
+    if (lena)  lena.gen  = 2;
+    if (iosif) iosif.gen = 3;
+    if (inna)  inna.gen  = 3;
+    if (vaclavV) vaclavV.gen = 4;
+    if (valyaB)  valyaB.gen  = 4;
+    if (yuriyG)  yuriyG.gen  = 4;
+    if (terezaG) terezaG.gen = 4;
+
+    for (const p of list) {
+      const n = norm(p.name);
+      if (n.includes('ярослав') && n.includes('лещевич')) p.gen = 1;
+      if ((n.includes('елизавета') || n.includes('екатерина')) && (n.includes('лещевич') || n.includes('беницевич'))) p.gen = 2;
+      if (n.includes('лещевич') && !n.includes('ярослав') && !n.includes('елизавета') && !n.includes('екатерина')) p.gen = 2;
+      if (n.includes('вацлав вацлавович')) p.gen = 3;
+    }
+
+    const byId = new Map(list.map(p => [p.id, p]));
+
+    for (const p of list) {
+      const m = getMeta(p), grp = new Map();
+      for (const l of m.links) {
+        if (!l || !l.id || l.id === p.id || !byId.has(l.id)) continue;
+        if (!grp.has(l.id)) grp.set(l.id, new Set());
+        grp.get(l.id).add(l.role);
+      }
+      m.links = [];
+      for (const [oid, roles] of grp.entries()) {
+        const oth = byId.get(oid);
+        let r = [...roles][0];
+        if (roles.size > 1 && oth) {
+          const dg = (Number(oth.gen) || 0) - (Number(p.gen) || 0);
+          r = dg === 0 ? (roles.has('spouse') ? 'spouse' : 'sibling') : (dg > 0 ? 'parent' : 'child');
+        }
+        m.links.push({ id: oid, role: r });
+      }
+    }
+
+    if (kolya && lena)   linkPair(byId, kolya.id, lena.id, 'spouse');
+    if (daugh && kolya)  linkPair(byId, daugh.id, kolya.id, 'parent');
+    if (daugh && lena)   linkPair(byId, daugh.id, lena.id, 'parent');
+    if (iosif && inna)   linkPair(byId, iosif.id, inna.id, 'spouse');
+    if (lena && iosif)   linkPair(byId, lena.id, iosif.id, 'parent');
+    if (lena && inna)    linkPair(byId, lena.id, inna.id, 'parent');
+    if (vaclavV && valyaB) linkPair(byId, vaclavV.id, valyaB.id, 'spouse');
+    if (iosif && vaclavV)  linkPair(byId, iosif.id, vaclavV.id, 'parent');
+    if (iosif && valyaB)   linkPair(byId, iosif.id, valyaB.id, 'parent');
+    if (yuriyG && terezaG) linkPair(byId, yuriyG.id, terezaG.id, 'spouse');
+    if (inna && yuriyG)    linkPair(byId, inna.id, yuriyG.id, 'parent');
+    if (inna && terezaG)   linkPair(byId, inna.id, terezaG.id, 'parent');
+
+    if (vaclavV) linkPair(byId, vaclavV.id, vikentiy.id, 'parent');
+    linkPair(byId, vikentiy.id, alexander.id, 'parent');
+    linkPair(byId, vikentiy.id, marianna.id, 'parent');
+    linkPair(byId, alexander.id, marianna.id, 'spouse');
+    linkPair(byId, alexander.id, sylwester.id, 'parent');
+    linkPair(byId, alexander.id, helenaW.id, 'parent');
+    linkPair(byId, sylwester.id, helenaW.id, 'spouse');
+    linkPair(byId, sylwester.id, ignacy.id, 'parent');
+    linkPair(byId, sylwester.id, annaB.id, 'parent');
+    linkPair(byId, ignacy.id, annaB.id, 'spouse');
+
+    const klemens = findP(n => n.includes('клеменс') || n.includes('klemens'));
+    if (klemens) {
+      klemens.gen = 6;
+      unlinkPair(byId, vikentiy.id, klemens.id);
+      linkPair(byId, klemens.id, sylwester.id, 'parent');
+      linkPair(byId, klemens.id, helenaW.id, 'parent');
+      linkPair(byId, klemens.id, alexander.id, 'sibling');
+    }
+
+    const lavr = byId.get('lavrentiy'), ksen = byId.get('kseniya'), nat = byId.get('natalya'), prask = byId.get('praskovya');
+    if (lavr && ksen)  linkPair(byId, lavr.id, ksen.id, 'spouse');
+    if (nat && lavr)   linkPair(byId, nat.id, lavr.id, 'parent');
+    if (nat && ksen)   linkPair(byId, nat.id, ksen.id, 'parent');
+    if (prask && lavr) linkPair(byId, prask.id, lavr.id, 'parent');
+    if (prask && ksen) linkPair(byId, prask.id, ksen.id, 'parent');
+
+    return { list, kolya };
+  }
+
+  window.__ROD_CHRONO_STEP2__ = { alignDirectTree };
+})();
+</script>
+<!-- === ROD_CHRONO_2C (Кнопка запуска для админа PIN 7777 и сохранение) === -->
+<script>
+(function() {
+  const S1 = window.__ROD_CHRONO_STEP1__;
+  const S2 = window.__ROD_CHRONO_STEP2__;
+  if (!S1 || !S2) return;
+  const { T, cleanDupsAndSides } = S1;
+  const { alignDirectTree } = S2;
+
+  async function runDirectChronologyFix() {
+    if (!T.isAdm()) {
+      alert('Сначала войдите как администратор (PIN 7777).');
+      return;
+    }
+
+    let rawList = [];
+    try { rawList = JSON.parse(localStorage.getItem(T.PERSONS_KEY) || '[]'); } catch (e) {}
+    if (!rawList.length) {
+      alert('База карточек ещё не подгрузилась. Подождите 2 секунды и нажмите снова.');
+      return;
+    }
+
+    const dropSide = confirm(
+      'Выравниваем ПРЯМУЮ хронологию от Аполлинарии до Игнатия (1759) + линию Кузьмичей/Барановых/Митраховичей.\n\n' +
+      'Удалить заодно боковую ветку Клеменса (1826), Петронеллы и Антона (1854), чтобы осталась чистая прямая стрела?\n\n' +
+      'ОК — убрать боковых Клеменса/Петронеллу\nОтмена — оставить их в базе, но починить этажи'
+    );
+
+    const { list: cleaned, removed } = await cleanDupsAndSides(rawList, dropSide);
+    const { list: finalTree, kolya } = alignDirectTree(cleaned);
+
+    window.__ROD_INTERNAL_SAVE__ = true;
+    localStorage.setItem(T.PERSONS_KEY, JSON.stringify(finalTree));
+    window.__ROD_INTERNAL_SAVE__ = false;
+
+    if (kolya) {
+      for (const k of Object.keys(localStorage)) {
+        if (/root|focus|center|selected/i.test(k)) localStorage.setItem(k, kolya.id);
+      }
+    }
+
+    await T.sbUpsertPersons(finalTree);
+
+    alert(
+      '✅ Прямая хронология выровнена и сохранена в облако!\n\n' +
+      (removed.length ? 'Удалено навсегда:\n• ' + removed.join('\n• ') + '\n\n' : '') +
+      'Сейчас страница перезагрузится.'
+    );
+    location.reload();
+  }
+
+  function mountAdminFixBtn() {
+    if (!T.isAdm() || document.getElementById('rodChronoFixBtn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'rodChronoFixBtn';
+    btn.type = 'button';
+    btn.innerHTML = '🧬 Выровнять хронологию';
+    btn.style.cssText = [
+      'position:fixed', 'top:64px', 'right:14px', 'z-index:9990',
+      'padding:8px 14px', 'border-radius:10px', 'font-size:13px', 'font-weight:700',
+      'background:linear-gradient(135deg,#ca8a04,#eab308)', 'color:#111',
+      'border:1px solid #fde047', 'cursor:pointer', 'box-shadow:0 4px 16px rgba(0,0,0,.45)'
+    ].join(';');
+    btn.addEventListener('click', runDirectChronologyFix);
+    document.body.appendChild(btn);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountAdminFixBtn);
+  } else {
+    mountAdminFixBtn();
+  }
+  setInterval(mountAdminFixBtn, 2500);
+})();
+</script>
 
 </body>
 </html>
