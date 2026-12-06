@@ -6696,6 +6696,136 @@ window.ROD_EPOCH_BASE = [
 <script>
   document.getElementById('rodChronoFixBtn')?.remove();
 </script>
+<!-- === ROD_IPHONE_PHOTO_UPLOAD_ONLY (Фикс нажатия кнопки и загрузки фото на iOS) === -->
+<style>
+  input[type="file"].rod-ios-ready {
+    display: block !important;
+    visibility: visible !important;
+    position: fixed !important;
+    left: -9999px !important;
+    top: -9999px !important;
+    width: 1px !important;
+    height: 1px !important;
+    opacity: 0.01 !important;
+  }
+  .rod-ios-tap-wrap { position: relative !important; overflow: hidden !important; }
+  .rod-ios-overlay-input {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    opacity: 0.001 !important;
+    z-index: 60 !important;
+    cursor: pointer !important;
+    display: block !important;
+  }
+</style>
+<script>
+(function() {
+  if (window.__ROD_IPHONE_ONLY_FIX__) return;
+  window.__ROD_IPHONE_ONLY_FIX__ = true;
+
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  // 1. Защита Canvas на iOS от краша памяти (>16 МП на свежих камерах iPhone и сканах)
+  if (isIOS && HTMLCanvasElement && HTMLCanvasElement.prototype) {
+    const origToBlob = HTMLCanvasElement.prototype.toBlob;
+    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    const MAX_PX = 12500000;
+
+    function safeCanvas(c) {
+      const w = c.width || 0, h = c.height || 0;
+      if (!w || !h || w * h <= MAX_PX) return c;
+      const r = Math.sqrt(MAX_PX / (w * h));
+      const nw = Math.max(1, Math.floor(w * r)), nh = Math.max(1, Math.floor(h * r));
+      const sc = document.createElement('canvas');
+      sc.width = nw; sc.height = nh;
+      const ctx = sc.getContext('2d');
+      if (ctx) ctx.drawImage(c, 0, 0, nw, nh);
+      return sc;
+    }
+
+    HTMLCanvasElement.prototype.toBlob = function(cb, type, quality) {
+      const target = safeCanvas(this);
+      origToBlob.call(target, function(blob) {
+        if (blob) return cb(blob);
+        try {
+          const b64 = origToDataURL.call(target, type || 'image/jpeg', quality || 0.85).split(',')[1] || '';
+          const bin = atob(b64), arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          cb(new Blob([arr], { type: type || 'image/jpeg' }));
+        } catch (e) { cb(null); }
+      }, type || 'image/jpeg', quality || 0.85);
+    };
+  }
+
+  // 2. Делаем кнопки загрузки фото реально нажимаемыми на iPhone + отключаем сырой HEIC
+  function wireUploadControls() {
+    const nativeInputs = Array.from(document.querySelectorAll('input[type="file"]:not(.rod-ios-proxy)'));
+    if (!nativeInputs.length) return;
+
+    nativeInputs.forEach(inp => {
+      inp.classList.add('rod-ios-ready');
+      const acc = (inp.getAttribute('accept') || '').toLowerCase();
+      if (!acc || acc.includes('image')) {
+        inp.setAttribute('accept', 'image/jpeg,image/png,image/webp,image/gif');
+      }
+    });
+
+    const mainArchiveInput = nativeInputs.find(el => el.multiple) || nativeInputs[0];
+
+    document.querySelectorAll('button, label, .btn, [role="button"], .upload-area, .drop-zone, div').forEach(el => {
+      if (el.dataset.rodIosWired) return;
+      if (el.tagName === 'DIV' && el.children.length > 4) return;
+
+      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const matchBtn = /(загрузить|добавить|закинуть|выбрать|прикрепить)\s*(фото|сним|кадр|скан|файл|в архив)|📷\s*(добавить|загрузить|фото)|➕\s*фото/i.test(txt)
+        && txt.length < 55;
+
+      if (!matchBtn) return;
+
+      const modalScope = el.closest('.modal, .dialog, [id*="Modal"], [id*="modal"]');
+      const localInputs = modalScope
+        ? Array.from(modalScope.querySelectorAll('input[type="file"]:not(.rod-ios-proxy)'))
+        : [];
+      const target = localInputs[0] || mainArchiveInput;
+      if (!target) return;
+
+      el.dataset.rodIosWired = '1';
+      el.classList.add('rod-ios-tap-wrap');
+
+      const proxy = document.createElement('input');
+      proxy.type = 'file';
+      proxy.className = 'rod-ios-proxy rod-ios-overlay-input';
+      proxy.accept = 'image/jpeg,image/png,image/webp,image/gif';
+      if (target.multiple || !modalScope) proxy.multiple = true;
+
+      proxy.addEventListener('change', function() {
+        if (!proxy.files || !proxy.files.length) return;
+        try {
+          const dt = new DataTransfer();
+          Array.from(proxy.files).forEach(f => dt.items.add(f));
+          target.files = dt.files;
+        } catch (err) {
+          try { Object.defineProperty(target, 'files', { value: proxy.files, configurable: true }); } catch (e2) {}
+        }
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+        setTimeout(() => { proxy.value = ''; }, 800);
+      });
+
+      el.appendChild(proxy);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', wireUploadControls);
+  } else {
+    wireUploadControls();
+  }
+  setInterval(wireUploadControls, 1500);
+})();
+</script>
 
 </body>
 </html>
