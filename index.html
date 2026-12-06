@@ -5890,6 +5890,182 @@ window.ROD_EPOCH_BASE = [
   }, 400);
 })();
 </script>
+<!-- === ФИКС-ТРИГГЕР ДЛЯ ЛЕНТЫ ВРЕМЕНИ (ПРЯМОЙ ПЕРЕХВАТ DOM И LOCALSTORAGE) === -->
+<script>
+(function() {
+  const EPOCHS = window.ROD_EPOCH_BASE || [];
+
+  function ageWord(n) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return 'лет';
+    if (b > 1 && b < 5) return 'года';
+    if (b === 1) return 'год';
+    return 'лет';
+  }
+
+  function shortName(fio) {
+    return (fio || '').replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 2).join(' ') || fio;
+  }
+
+  // Вытаскиваем ВСЕХ людей с датами отовсюду: localStorage + карточки на самой странице!
+  function harvestAllPeople() {
+    const map = new Map();
+
+    function addPerson(fio, yearsRaw, eventsArr) {
+      fio = (fio || '').trim();
+      if (!fio || fio.length < 3) return;
+      const cleanKey = fio.toLowerCase().replace(/ё/g, 'е');
+      const m = String(yearsRaw || '').match(/\b(1[6-9]\d{2}|20\d{2})\b/g);
+      const b = m && m[0] ? parseInt(m[0], 10) : null;
+      const d = m && m[1] ? parseInt(m[1], 10) : null;
+
+      // Если написано «? — 1853»
+      let finalB = b, finalD = d;
+      if (m && m.length === 1 && /[?—–-]\s*(1[6-9]\d{2}|20\d{2})/.test(String(yearsRaw))) {
+        finalB = null; finalD = b;
+      }
+
+      const prev = map.get(cleanKey);
+      if (!prev || (!prev.b && finalB)) {
+        map.set(cleanKey, { fio, short: shortName(fio), b: finalB, d: finalD, vehi: Array.isArray(eventsArr) ? eventsArr : [] });
+      }
+    }
+
+    // 1) Сканируем все JSON в localStorage
+    for (let i = 0; i < localStorage.length; i++) {
+      try {
+        const raw = localStorage.getItem(localStorage.key(i));
+        if (!raw || (raw[0] !== '{' && raw[0] !== '[')) continue;
+        const data = JSON.parse(raw);
+        const walk = (node) => {
+          if (!node || typeof node !== 'object') return;
+          if (Array.isArray(node)) { node.forEach(walk); return; }
+          const name = node.fio || node.name || node.fullName || '';
+          const yrs = [node.birth, node.birthYear, node.born, node.years, node.dates, node.life, node.death, node.deathYear].filter(Boolean).join(' - ');
+          if (name && (yrs || node.gen !== undefined || node.line || node.parents)) {
+            addPerson(name, yrs, node.events || node.milestones || node.vehi || node.timeline);
+          }
+          Object.values(node).forEach(v => { if (v && typeof v === 'object') walk(v); });
+        };
+        walk(data);
+      } catch (_) {}
+    }
+
+    // 2) Добираем прямо с отрендеренных карточек «Древа рода» на заднем плане страницы!
+    document.querySelectorAll('div, article, section').forEach(card => {
+      if (card.offsetWidth < 160 || card.offsetHeight > 500) return;
+      const txt = (card.innerText || '').trim();
+      if (!/\d-е колено/i.test(txt)) return;
+      const lines = txt.split('\n').map(s => s.trim()).filter(Boolean);
+      const nameLine = lines.find(l => /[А-Яа-яЁё]{3,}\s+[А-Яа-яЁё]{2,}/.test(l) && !/колено|Линия|Жив|Страна/i.test(l));
+      const kolenoLine = lines.find(l => /колено/i.test(l)) || '';
+      if (nameLine) addPerson(nameLine, kolenoLine, []);
+    });
+
+    return [...map.values()];
+  }
+
+  function aliveAt(year, roster, skipFio) {
+    return roster.filter(r => {
+      if (!r.b || r.fio === skipFio) return false;
+      const age = year - r.b;
+      if (age < 0 || age > 90) return false;
+      if (r.d && year > r.d) return false;
+      return true;
+    }).map(r => ({ ...r, age: year - r.b }));
+  }
+
+  function patchVisibleTimeline() {
+    // Находим ЛЮБОЙ видимый блок, где есть строка «Отмена крепостного права» или «NaN —»
+    const candidates = [...document.querySelectorAll('div, li, p')].filter(el => {
+      if (el.offsetHeight === 0 || el.children.length > 4) return false;
+      const t = (el.textContent || '').trim();
+      return /^NaN\s*[—–-]/.test(t) || /^1861\s*[—–-]\s*.*крепостного/i.test(t);
+    });
+
+    if (!candidates.length) return;
+    const listWrap = candidates[0].parentElement;
+    if (!listWrap || listWrap.dataset.rodTlPatched === '1') return;
+
+    const roster = harvestAllPeople();
+    const minB = Math.min(...roster.map(r => r.b || 9999), 1805);
+    const items = [];
+
+    // 1) Исторические эпохи + кто из наших жил в этот год
+    EPOCHS.forEach(ep => {
+      if (ep.year < minB - 35) return;
+      const wit = aliveAt(ep.year, roster, '').sort((a, b) => b.age - a.age);
+      let bridge = '';
+      if (wit.length) {
+        const show = wit.length <= 3 ? wit : [wit[0], wit[Math.floor(wit.length / 2)], wit[wit.length - 1]];
+        const txt = show.map(w => w.age === 0 ? `${w.short} (младенец)` : `${w.short} (${w.age} ${ageWord(w.age)})`).join(', ');
+        bridge = `👥 В этот год из наших жили: ${txt}${wit.length > 3 ? ` и ещё ${wit.length - 3} чел.` : ''}`;
+      }
+      items.push({ year: ep.year, kind: 'epoch', icon: ep.icon, html: ep.title, bridge, ord: 1 });
+    });
+
+    // 2) События жизни родственников со связками между ними
+    roster.forEach(p => {
+      if (p.b) {
+        const alive = aliveAt(p.b, roster, p.fio).sort((a, b) => b.age - a.age);
+        const passedNear = roster.find(x => x.fio !== p.fio && x.d && Math.abs(x.d - p.b) <= 1);
+        let bridge = '';
+        if (passedNear) {
+          bridge = `🔄 Смена поколений: рядом по времени (${passedNear.d} г.) уходит ${passedNear.short}, а в роду рождается ${p.short}.`;
+        } else if (alive.length) {
+          const eld = alive[0], yng = alive[alive.length - 1];
+          bridge = eld !== yng
+            ? `🌿 В семье уже живут: старейшина ${eld.short} (${eld.age} ${ageWord(eld.age)}) и младший(ая) ${yng.short} (${yng.age} ${ageWord(yng.age)}).`
+            : `🌿 Старшему известному предку в живых (${eld.short}) в этот год ${eld.age} ${ageWord(eld.age)}.`;
+        }
+        items.push({ year: p.b, kind: 'birth', icon: '👶', html: `Рождение: <b>${p.fio}</b>`, bridge, ord: 2 });
+      }
+
+      if (p.d && p.d !== p.b) {
+        const lived = p.b ? p.d - p.b : null;
+        const grand = aliveAt(p.d, roster, p.fio).filter(x => x.age <= 25).slice(-2);
+        let bridge = lived ? `Жизненный путь: ${lived} ${ageWord(lived)}.` : '';
+        if (p.b && p.b <= 1914 && p.d >= 1945) {
+          bridge += ' Прошёл(ла) сквозь Российскую империю, две мировые войны и СССР.';
+        } else if (grand.length) {
+          bridge += ` На момент ухода младшим в роду: ${grand.map(g => `${g.short} (${g.age} ${ageWord(g.age)})`).join(', ')}.`;
+        }
+        items.push({ year: p.d, kind: 'death', icon: '🕯', html: `Память: <b>${p.fio}</b>`, bridge, ord: 4 });
+      }
+
+      (p.vehi || []).forEach(ev => {
+        const ym = String(ev.year || ev.date || ev.period || '').match(/\b(1[6-9]\d{2}|20\d{2})\b/);
+        const desc = (ev.title || ev.text || ev.desc || ev.description || '').trim();
+        if (ym && desc) {
+          const y = parseInt(ym[1], 10);
+          const ag = p.b ? y - p.b : 0;
+          items.push({
+            year: y, kind: 'feat', icon: '🎖',
+            html: `<b>${p.short}</b>${ag > 0 ? ` (${ag} ${ageWord(ag)})` : ''}: ${desc}`,
+            bridge: '', ord: 3
+          });
+        }
+      });
+    });
+
+    items.sort((a, b) => a.year - b.year || a.ord - b.ord);
+
+    listWrap.innerHTML = '';
+    items.forEach(it => {
+      const d = document.createElement('div');
+      d.className = `rod-tl-card ${it.kind}`;
+      d.innerHTML =
+        `<div class="rod-tl-top"><span class="rod-tl-year">${it.year}</span> ${it.icon} ${it.html}</div>` +
+        (it.bridge ? `<div class="rod-tl-bridge">${it.bridge}</div>` : '');
+      listWrap.appendChild(d);
+    });
+
+    listWrap.dataset.rodTlPatched = '1';
+  }
+
+  setInterval(patchVisibleTimeline, 300);
+})();
+</script>
 
 </body>
 </html>
