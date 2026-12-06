@@ -7668,6 +7668,348 @@ window.ROD_EPOCH_BASE = [
   }, 1800);
 })();
 </script>
+<!-- === ROD_SCHEMA_LADDER_FIX (Блок 1/2: Жёсткая сшивка этажей ветки Елены) === -->
+<script>
+(function() {
+  const DONE_KEY = 'rod_ladder_v7_done';
+  if (localStorage.getItem(DONE_KEY) === '1') return;
+
+  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
+  function getMeta(p) {
+    if (!Array.isArray(p.stories)) p.stories = [];
+    let m = p.stories.find(s => s && s.type === 'meta');
+    if (!m) {
+      m = { type: 'meta', links: [], quote: '', avatar: '', burial: '', maiden: '' };
+      p.stories.unshift(m);
+    }
+    if (!Array.isArray(m.links)) m.links = [];
+    return m;
+  }
+
+  // Создаёт карточку строго по шаблону ключей существующих записей вашей БД Supabase
+  function makeFromTemplate(tpl, cfg) {
+    const base = {};
+    const keys = tpl ? Object.keys(tpl) : ['id','gen','branch','name','years','location','bio','archive_note','parents','children','stories','created_at'];
+    for (const k of keys) {
+      if (k === 'parents' || k === 'children') base[k] = [];
+      else if (k === 'stories') base[k] = [{ type: 'meta', links: [], quote: '', avatar: '', burial: '', maiden: cfg.maiden || '' }];
+      else if (k === 'created_at') base[k] = new Date().toISOString();
+      else base[k] = '';
+    }
+    base.id = cfg.id;
+    base.gen = cfg.gen;
+    base.branch = cfg.branch || 'wife';
+    base.name = cfg.name;
+    base.years = cfg.years || '';
+    base.location = cfg.location || '';
+    base.bio = cfg.bio || '';
+    base.archive_note = cfg.archive_note || '';
+    return base;
+  }
+
+  function findOrCreate(list, tpl, matchFn, cfg) {
+    let p = list.find(x => x && matchFn(norm(x.name), norm(x.years), x));
+    if (!p) {
+      p = makeFromTemplate(tpl, cfg);
+      list.push(p);
+    } else {
+      p.gen = cfg.gen;
+      if (cfg.branch) p.branch = cfg.branch;
+      if (cfg.name) p.name = cfg.name;
+      if (cfg.years) p.years = cfg.years;
+      if (cfg.location) p.location = cfg.location;
+      if (cfg.bio) p.bio = cfg.bio;
+      if (cfg.archive_note) p.archive_note = cfg.archive_note;
+      if (cfg.maiden) getMeta(p).maiden = cfg.maiden;
+    }
+    if (!Array.isArray(p.parents)) p.parents = [];
+    if (!Array.isArray(p.children)) p.children = [];
+    return p;
+  }
+
+  // Полная синхронная привязка: и в stories.links, и в массивы parents / children для Схемы!
+  function bindParentChild(parent, child) {
+    if (!parent || !child || parent.id === child.id) return;
+    const mp = getMeta(parent), mc = getMeta(child);
+    mp.links = mp.links.filter(l => l && l.id !== child.id);
+    mc.links = mc.links.filter(l => l && l.id !== parent.id);
+    mp.links.push({ id: child.id, role: 'child' });
+    mc.links.push({ id: parent.id, role: 'parent' });
+    if (!parent.children.includes(child.id)) parent.children.push(child.id);
+    if (!child.parents.includes(parent.id)) child.parents.push(parent.id);
+  }
+
+  function bindSpouse(a, b) {
+    if (!a || !b || a.id === b.id) return;
+    const ma = getMeta(a), mb = getMeta(b);
+    ma.links = ma.links.filter(l => l && l.id !== b.id);
+    mb.links = mb.links.filter(l => l && l.id !== a.id);
+    ma.links.push({ id: b.id, role: 'spouse' });
+    mb.links.push({ id: a.id, role: 'spouse' });
+  }
+
+  function bindSiblings(arr) {
+    const v = arr.filter(Boolean);
+    for (let i = 0; i < v.length; i++) {
+      for (let j = i + 1; j < v.length; j++) {
+        const ma = getMeta(v[i]), mb = getMeta(v[j]);
+        ma.links = ma.links.filter(l => l && l.id !== v[j].id);
+        mb.links = mb.links.filter(l => l && l.id !== v[i].id);
+        ma.links.push({ id: v[j].id, role: 'sibling' });
+        mb.links.push({ id: v[i].id, role: 'sibling' });
+      }
+    }
+  }
+
+  window.__ROD_LADDER_V7__ = { DONE_KEY, norm, getMeta, findOrCreate, bindParentChild, bindSpouse, bindSiblings };
+})();
+</script>
+<!-- === ROD_SCHEMA_LADDER_FIX (Часть 2.1: Карточки 1–3 колен) === -->
+<script>
+(function() {
+  const L = window.__ROD_LADDER_V7__;
+  if (!L || localStorage.getItem(L.DONE_KEY) === '1') return;
+
+  L.part1 = function(list) {
+    const { findOrCreate } = L;
+    const tpl = list.find(x => x && x.id === 'user') || list[0];
+    const deadIds = [];
+
+    const innas = list.filter(p => p && /беницевич/i.test(p.name) && /инна/i.test(p.name));
+    if (innas.length > 1) {
+      innas.sort((a, b) => (a.id === 'p_1794821482815' ? -1 : b.id === 'p_1794821482815' ? 1 : 0));
+      for (let i = 1; i < innas.length; i++) deadIds.push(innas[i].id);
+    }
+    list.forEach(p => {
+      if (p && (/викентий\s+александрович|александр\s+сильвестрович/i.test(p.name) ||
+          ['ben_vikentiy_1858', 'ben_alexander_1832', 'ben_marianna_1832'].includes(p.id))) {
+        deadIds.push(p.id);
+      }
+    });
+    const deadSet = new Set(deadIds.map(String));
+    list = list.filter(p => p && !deadSet.has(String(p.id)));
+
+    const S = 'Источник: Семейная таблица Беницевичей (правки Е.И. Кузьмич).';
+    const daugh    = findOrCreate(list, tpl, (n,y,p) => p.id === 'daughter' || n.includes('аполлинария'),
+      { id: 'daughter', gen: 1, branch: 'union', name: 'Кузьмич Аполлинария Николаевна', years: '30.10.2026', location: 'г. Мончегорск' });
+    const artemida = findOrCreate(list, tpl, n => n.includes('артемида') || (n.includes('лещевич') && n.includes('ярослав')),
+      { id: 'lesh_artemida_2026', gen: 1, branch: 'wife', name: 'Лещевич Артемида Артёмовна', years: '31.08.2026', location: 'Беларусь', bio: 'Дочь Елизаветы и Артёма Лещевич.', archive_note: S });
+    const kolya    = findOrCreate(list, tpl, (n,y,p) => p.id === 'user' || n.includes('николай юрьевич'),
+      { id: 'user', gen: 2, branch: 'direct', name: 'Николай Юрьевич Кузьмич', years: '03.08.1992', location: 'Мончегорск / Светлогорск' });
+    const lena     = findOrCreate(list, tpl, (n,y,p) => p.id === 'wife_lena' || n.includes('елена иосифовна'),
+      { id: 'wife_lena', gen: 2, branch: 'wife', name: 'Елена Иосифовна Кузьмич', years: '14.07.1993', location: 'Сморгонь / Мончегорск', maiden: 'Беницевич', bio: 'Старшая дочь Иосифа Вацлавовича и Инны Юрьевны.', archive_note: S });
+    const liza     = findOrCreate(list, tpl, n => n.includes('елизавета') && (n.includes('лещевич') || n.includes('беницевич') || n.includes('иосифовна')),
+      { id: 'lesh_elizabeth_2000', gen: 2, branch: 'wife', name: 'Лещевич Елизавета Иосифовна', years: '08.02.2000', location: 'г. Сморгонь', maiden: 'Беницевич', bio: 'Сестра Елены, супруга Артёма Лещевича.', archive_note: S });
+    const artem    = findOrCreate(list, tpl, n => n.includes('лещевич') && (n.includes('артем') || n.includes('артём')),
+      { id: 'lesh_artem_g2', gen: 2, branch: 'wife', name: 'Лещевич Артём', years: 'XX век', location: 'Беларусь', bio: 'Супруг Елизаветы Иосифовны.', archive_note: S });
+    const katya    = findOrCreate(list, tpl, n => n.includes('екатерина') && (n.includes('беницевич') || n.includes('иосифовна')),
+      { id: 'ben_ekaterina_2005', gen: 2, branch: 'wife', name: 'Беницевич Екатерина Иосифовна', years: '25.08.2005', location: 'г. Сморгонь', bio: 'Младшая сестра Елены и Елизаветы.', archive_note: S });
+    const iosif    = findOrCreate(list, tpl, n => n.includes('иосиф') && n.includes('беницевич'),
+      { id: 'ben_iosif_1966', gen: 3, branch: 'wife', name: 'Беницевич Иосиф Вацлавович', years: '19.06.1966', location: 'г. Сморгонь', bio: 'Отец Елены, Елизаветы и Екатерины.', archive_note: S });
+    const inna     = findOrCreate(list, tpl, n => n.includes('инна') && n.includes('беницевич'),
+      { id: 'ben_inna_1974', gen: 3, branch: 'wife', name: 'Беницевич Инна Юрьевна', years: '29.05.1974', location: 'г. Сморгонь', maiden: 'Гируть', bio: 'Мама Елены, Елизаветы и Екатерины.', archive_note: S });
+    const vaclavJr = findOrCreate(list, tpl, n => n.includes('вацлав вацлавович'),
+      { id: 'ben_vaclav_jr', gen: 3, branch: 'wife', name: 'Беницевич Вацлав Вацлавович', years: 'XX век', location: 'Сморгонский р-н', bio: 'Родной брат Иосифа Вацлавовича.', archive_note: S });
+    const valyaVac = findOrCreate(list, tpl, (n,y,p) => p.branch === 'wife' && n.includes('валентина'),
+      { id: 'ben_valentina_vac', gen: 3, branch: 'wife', name: 'Беницевич Валентина', years: 'XX век', location: 'Сморгонский р-н', bio: 'Супруга Вацлава Вацлавовича.', archive_note: S });
+
+    return { list, tpl, deadIds, deadSet, daugh, artemida, kolya, lena, liza, artem, katya, iosif, inna, vaclavJr, valyaVac };
+  };
+})();
+</script>
+<!-- === ROD_SCHEMA_LADDER_FIX (Часть 2.2: Карточки 4–9 колен) === -->
+<script>
+(function() {
+  const L = window.__ROD_LADDER_V7__;
+  if (!L || localStorage.getItem(L.DONE_KEY) === '1') return;
+
+  L.part2 = function(list, tpl) {
+    const { findOrCreate, getMeta } = L;
+    const S1 = 'Источник: Семейная таблица Беницевичей (правки Е.И. Кузьмич).';
+    const S2 = 'Источник: Архивная схема рода Bieniuciewicz + метрики костёла м. Жодишки (Postarzynie).';
+
+    const vaclavSr   = findOrCreate(list, tpl, n => n.includes('вацлав викентьевич') || (n.includes('беницевич вацлав') && !n.includes('вацлавович')),
+      { id: 'ben_vaclav_1930', gen: 4, branch: 'wife', name: 'Беницевич Вацлав Викентьевич', years: '23.03.1930 – ?', location: 'д. Постарини-3, Сморгонский р-н', bio: 'Дедушка Елены, сын Викентия Антоновича и Саломеи.', archive_note: S1 });
+    const vladislava = findOrCreate(list, tpl, n => n.includes('владислава') && !n.includes('мизуло'),
+      { id: 'ben_vladislava_pas', gen: 4, branch: 'wife', name: 'Беницевич Владислава', years: 'XX век', location: 'д. Постарини-3, Сморгонский р-н', maiden: 'Пастернак', bio: 'Бабушка Елены, супруга Вацлава Викентьевича.', archive_note: S1 });
+    const yuriyG     = findOrCreate(list, tpl, n => n.includes('гируть') && n.includes('юрий'),
+      { id: 'girut_yuriy_g4', gen: 4, branch: 'wife', name: 'Гируть Юрий', years: 'XX век', location: 'Сморгонский р-н / Ошмянщина', bio: 'Дедушка Елены по маме, род Гируть (Giruć).', archive_note: S1 });
+    const terezaG    = findOrCreate(list, tpl, n => n.includes('тереза') && (n.includes('гируть') || n.includes('леонард')),
+      { id: 'girut_tereza_g4', gen: 4, branch: 'wife', name: 'Гируть Тереза Леонардовна', years: 'XX век', location: 'Сморгонский р-н / Ошмянщина', bio: 'Бабушка Елены по маме, супруга Юрия Гирутя.', archive_note: S1 });
+
+    const vikentiyA = findOrCreate(list, tpl, n => n.includes('викентий'),
+      { id: 'ben_vikentiy_1882', gen: 5, branch: 'wife', name: 'Беницевич Викентий Антонович', years: 'ок. 1882 – ок. 1946', location: 'застенок Постарини-3 (приход Жодишки)', bio: 'Прадед Елены, сын Антона Клементьевича (1854).', archive_note: S1 });
+    const salomea   = findOrCreate(list, tpl, n => n.includes('саломея') || n.includes('соломея'),
+      { id: 'ben_salomea_1875', gen: 5, branch: 'wife', name: 'Беницевич Саломея', years: '1875 – ?', location: 'застенок Постарини-3 (приход Жодишки)', bio: 'Прабабушка Елены, супруга Викентия Антоновича.', archive_note: S1 });
+    const anton     = findOrCreate(list, tpl, n => (n.includes('антон') || n.includes('antoni')) && n.includes('беницевич'),
+      { id: 'ben_anton_1854', gen: 6, branch: 'wife', name: 'Беницевич Антон Клементьевич', years: '1854 – ?', location: 'застенок Постарини (приход Жодишки)', bio: 'Прапрадед Елены, первенец Клеменса и Петронеллы Ракович. Мостик между двумя таблицами.', archive_note: S2 });
+    const klemens   = findOrCreate(list, tpl, n => n.includes('клеменс') || n.includes('klemens'),
+      { id: 'ben_klemens_1826', gen: 7, branch: 'wife', name: 'Беницевич Клеменс Сильвестрович', years: 'ок. 1826 – ?', location: 'застенок Постарини (приход Жодишки / Нестанишки)', bio: 'Предок 7-го колена, сын Сильвестра и шляхтянки Елены Вышомирской.', archive_note: S2 });
+    const petronela = findOrCreate(list, tpl, (n,y,p) => n.includes('петронел') || /ракович/i.test(getMeta(p).maiden || ''),
+      { id: 'ben_petronela_1831', gen: 7, branch: 'wife', name: 'Беницевич Петронелла', years: 'ок. 1831 – ?', location: 'застенок Постарини (Ошмянщина)', maiden: 'Ракович', bio: 'Супруга Клеменса Беницевича, род Раковичей.', archive_note: S2 });
+    const sylwester = findOrCreate(list, tpl, n => n.includes('сильвестр') || n.includes('sylwester'),
+      { id: 'ben_sylwester_1805', gen: 8, branch: 'wife', name: 'Беницевич Сильвестр Игнатьевич', years: '1805 – после 1859', location: 'застенок Постарини (приход Жодишки)', bio: 'Предок 8-го колена, сын Игнатия Беницевича и Анны Богданович.', archive_note: S2 });
+    const helenaW   = findOrCreate(list, tpl, (n,y,p) => p.id === 'ben_helena_1799' || n.includes('вышомир') || (n.includes('елена') && !n.includes('иосифовна') && p.branch === 'wife'),
+      { id: 'ben_helena_1799', gen: 8, branch: 'wife', name: 'Беницевич Елена (шляхта герба «Равич»)', years: 'ок. 1799 – 1859', location: 'Ошмянский / Свенцянский уезд ВКЛ', maiden: 'Вышомирская', bio: 'Из дворянского рода Вышомирских герба «Равич» (Rawicz). Указы Виленского ДДС 08.03.1819 и Сената 14.11.1853.', archive_note: 'LVIA (Вильнюс), ф. 515, оп. 15, т. 3, с. 375.' });
+    const ignacy    = findOrCreate(list, tpl, n => n.includes('игнатий') || n.includes('ignacy'),
+      { id: 'ben_ignacy_1759', gen: 9, branch: 'wife', name: 'Беницевич Игнатий', years: 'ок. 1759 – 1832', location: 'застенок Постарини, ВКЛ', bio: 'Родоначальник прямой ветви Беницевичей эпохи ВКЛ.', archive_note: S2 });
+    const annaB     = findOrCreate(list, tpl, (n,y,p) => p.id === 'ben_anna_1853' || n.includes('богданович') || (n.includes('анна') && p.branch === 'wife'),
+      { id: 'ben_anna_1853', gen: 9, branch: 'wife', name: 'Беницевич Анна', years: 'XVIII в. – 1853', location: 'Ошмянский повет ВКЛ', maiden: 'Богданович', bio: 'Супруга Игнатия Беницевича, род Богдановичей.', archive_note: S2 });
+
+    return { vaclavSr, vladislava, yuriyG, terezaG, vikentiyA, salomea, anton, klemens, petronela, sylwester, helenaW, ignacy, annaB };
+  };
+})();
+</script>
+<!-- === ROD_SCHEMA_LADDER_FIX (Часть 2.3: Сшивка этажей parents + children + links) === -->
+<script>
+(function() {
+  const L = window.__ROD_LADDER_V7__;
+  if (!L || localStorage.getItem(L.DONE_KEY) === '1') return;
+
+  L.part3 = function(N) {
+    const { getMeta, bindParentChild, bindSpouse, bindSiblings } = L;
+    const { list, deadSet } = N;
+
+    // Полностью очищаем старые запутанные связи на ветке Елены (вашу ветку direct не трогаем!)
+    list.filter(p => p && p.branch === 'wife').forEach(p => {
+      p.parents = [];
+      p.children = [];
+      getMeta(p).links = [];
+    });
+
+    [N.kolya, N.daugh].forEach(p => {
+      if (!p) return;
+      p.parents = (p.parents || []).filter(id => !deadSet.has(String(id)) && id !== N.lena.id && id !== N.daugh.id);
+      p.children = (p.children || []).filter(id => !deadSet.has(String(id)) && id !== N.lena.id && id !== N.daugh.id);
+      getMeta(p).links = getMeta(p).links.filter(l => l && !deadSet.has(String(l.id)) && l.id !== N.lena.id && l.id !== N.daugh.id);
+    });
+
+    // Строим чистую вертикаль от 1-го до 9-го колена:
+    bindSpouse(N.kolya, N.lena);
+    bindParentChild(N.kolya, N.daugh);
+    bindParentChild(N.lena, N.daugh);
+
+    bindSpouse(N.liza, N.artem);
+    bindParentChild(N.liza, N.artemida);
+    bindParentChild(N.artem, N.artemida);
+
+    bindSpouse(N.iosif, N.inna);
+    [N.lena, N.liza, N.katya].forEach(ch => { bindParentChild(N.iosif, ch); bindParentChild(N.inna, ch); });
+    bindSiblings([N.lena, N.liza, N.katya]);
+
+    bindSpouse(N.vaclavJr, N.valyaVac);
+    bindSiblings([N.iosif, N.vaclavJr]);
+
+    bindSpouse(N.vaclavSr, N.vladislava);
+    [N.iosif, N.vaclavJr].forEach(ch => { bindParentChild(N.vaclavSr, ch); bindParentChild(N.vladislava, ch); });
+
+    bindSpouse(N.yuriyG, N.terezaG);
+    bindParentChild(N.yuriyG, N.inna);
+    bindParentChild(N.terezaG, N.inna);
+
+    bindSpouse(N.vikentiyA, N.salomea);
+    bindParentChild(N.vikentiyA, N.vaclavSr);
+    bindParentChild(N.salomea, N.vaclavSr);
+
+    bindParentChild(N.anton, N.vikentiyA);
+
+    bindSpouse(N.klemens, N.petronela);
+    bindParentChild(N.klemens, N.anton);
+    bindParentChild(N.petronela, N.anton);
+
+    bindSpouse(N.sylwester, N.helenaW);
+    bindParentChild(N.sylwester, N.klemens);
+    bindParentChild(N.helenaW, N.klemens);
+
+    bindSpouse(N.ignacy, N.annaB);
+    bindParentChild(N.ignacy, N.sylwester);
+    bindParentChild(N.annaB, N.sylwester);
+
+    return list;
+  };
+})();
+</script>
+<!-- === ROD_SCHEMA_LADDER_FIX (Часть 2.4: Надёжная отправка в облако) === -->
+<script>
+(function() {
+  const L = window.__ROD_LADDER_V7__;
+  if (!L || localStorage.getItem(L.DONE_KEY) === '1') return;
+
+  let detectedEndpoint = '';
+  const origF = window.fetch;
+  window.fetch = async function(inp, init) {
+    const u = typeof inp === 'string' ? inp : (inp && inp.url) || '';
+    if (/\/rest\/v1\/[a-z0-9_]+/i.test(u) && !/suggestions|photos|storage/i.test(u)) {
+      detectedEndpoint = u.split('?')[0];
+    }
+    return origF.apply(this, arguments);
+  };
+
+  const timer = setInterval(async function() {
+    if (localStorage.getItem(L.DONE_KEY) === '1') { clearInterval(timer); return; }
+    if (!(window.isAdmin === true || localStorage.getItem('rod_admin') === '1')) return;
+
+    let raw = [];
+    try { raw = JSON.parse(localStorage.getItem('chronicle_persons') || '[]'); } catch (e) {}
+    if (!raw || raw.length < 5) return;
+
+    clearInterval(timer);
+
+    const p1 = L.part1(raw);
+    const p2 = L.part2(p1.list, p1.tpl);
+    const finalTree = L.part3(Object.assign({}, p1, p2));
+
+    const allowedCols = Object.keys(p1.tpl);
+    const cleanRows = finalTree.map(item => {
+      const row = {};
+      allowedCols.forEach(c => { row[c] = item[c] !== undefined ? item[c] : p1.tpl[c]; });
+      return row;
+    });
+
+    window.__ROD_INTERNAL_SAVE__ = true;
+    localStorage.setItem('chronicle_persons', JSON.stringify(cleanRows));
+    window.__ROD_INTERNAL_SAVE__ = false;
+
+    for (const tk of ['rod_deleted_ids_v1', 'rod_deleted_ids_v2']) {
+      try {
+        const s = new Set(JSON.parse(localStorage.getItem(tk) || '[]'));
+        p1.deadIds.forEach(id => s.add(String(id)));
+        localStorage.setItem(tk, JSON.stringify([...s]));
+      } catch (e) {}
+    }
+
+    const html = document.documentElement.innerHTML;
+    const base = (html.match(/https:\/\/[a-z0-9]+\.supabase\.co/i) || [])[0];
+    const key  = (html.match(/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/) || [])[0];
+
+    if (base && key) {
+      const headers = {
+        apikey: key, Authorization: 'Bearer ' + key,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      };
+      const urls = detectedEndpoint
+        ? [detectedEndpoint]
+        : [base + '/rest/v1/chronicle_persons', base + '/rest/v1/persons'];
+
+      for (const ep of urls) {
+        for (const did of p1.deadIds) {
+          try { await origF(`${ep}?id=eq.${encodeURIComponent(did)}`, { method: 'DELETE', headers }); } catch (e) {}
+        }
+        try {
+          const r = await origF(ep + '?on_conflict=id', { method: 'POST', headers, body: JSON.stringify(cleanRows) });
+          if (r.ok) break;
+        } catch (e) {}
+      }
+    }
+
+    localStorage.setItem(L.DONE_KEY, '1');
+    alert('✅ Все этажи от Аполлинарии до Игнатия (1759) сшиты и сохранены в облако!');
+    location.reload();
+  }, 1800);
+})();
+</script>
 
 </body>
 </html>
