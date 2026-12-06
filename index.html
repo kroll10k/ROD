@@ -7159,6 +7159,515 @@ window.ROD_EPOCH_BASE = [
   }, 1300);
 })();
 </script>
+<!-- === ROD_LENA_ARCHIVE_V6 (Кусок 1/4: Ядро обновления карточек и источников) === -->
+<script>
+(function() {
+  const DONE_KEY = 'rod_lena_archive_v6_done';
+  if (localStorage.getItem(DONE_KEY) === '1') return;
+
+  const PERSONS_KEY = 'chronicle_persons';
+  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
+  function getMeta(p) {
+    if (!Array.isArray(p.stories)) p.stories = [];
+    let m = p.stories.find(s => s && s.type === 'meta');
+    if (!m) {
+      m = { type: 'meta', links: [], quote: '', avatar: '', burial: '', maiden: '' };
+      p.stories.unshift(m);
+    }
+    if (!Array.isArray(m.links)) m.links = [];
+    return m;
+  }
+
+  function upsertCard(list, matchFn, cfg) {
+    let p = list.find(x => x && matchFn(norm(x.name), norm(x.years), x));
+    if (!p) {
+      p = {
+        id: cfg.id,
+        gen: cfg.gen,
+        branch: cfg.branch || 'wife',
+        name: cfg.name,
+        years: cfg.years || '',
+        location: cfg.location || '',
+        bio: cfg.bio || '',
+        archive_note: cfg.archive_note || '',
+        parents: [],
+        children: [],
+        stories: [{
+          type: 'meta', links: [],
+          quote: cfg.quote || '', avatar: '',
+          burial: cfg.burial || '', maiden: cfg.maiden || ''
+        }],
+        created_at: new Date().toISOString()
+      };
+      list.push(p);
+    } else {
+      p.gen = cfg.gen;
+      if (cfg.branch) p.branch = cfg.branch;
+      if (cfg.name) p.name = cfg.name;
+      if (cfg.years) p.years = cfg.years;
+      if (cfg.location) p.location = cfg.location;
+      if (cfg.bio) p.bio = cfg.bio;
+      if (cfg.archive_note) p.archive_note = cfg.archive_note;
+      const m = getMeta(p);
+      if (cfg.maiden) m.maiden = cfg.maiden;
+      if (cfg.quote) m.quote = cfg.quote;
+      if (cfg.burial && !m.burial) m.burial = cfg.burial;
+    }
+    return p;
+  }
+
+  function link(a, b, roleBforA) {
+    if (!a || !b || a.id === b.id) return;
+    const mA = getMeta(a), mB = getMeta(b);
+    mA.links = mA.links.filter(l => l && String(l.id) !== String(b.id));
+    mB.links = mB.links.filter(l => l && String(l.id) !== String(a.id));
+    const back = roleBforA === 'parent' ? 'child' : roleBforA === 'child' ? 'parent' : roleBforA;
+    mA.links.push({ id: b.id, role: roleBforA });
+    mB.links.push({ id: a.id, role: back });
+  }
+
+  function unlink(a, b) {
+    if (a && b) {
+      getMeta(a).links = getMeta(a).links.filter(l => l && String(l.id) !== String(b.id));
+      getMeta(b).links = getMeta(b).links.filter(l => l && String(l.id) !== String(a.id));
+    }
+  }
+
+  function siblings(arr) {
+    const v = arr.filter(Boolean);
+    for (let i = 0; i < v.length; i++) {
+      for (let j = i + 1; j < v.length; j++) link(v[i], v[j], 'sibling');
+    }
+  }
+
+  window.__ROD_V6__ = { DONE_KEY, PERSONS_KEY, norm, getMeta, upsertCard, link, unlink, siblings };
+})();
+</script>
+<!-- === ROD_LENA_ARCHIVE_V6 (Кусок 2/4: Поколения 1–3 с биографиями и источниками) === -->
+<script>
+(function() {
+  const B = window.__ROD_V6__;
+  if (!B || localStorage.getItem(B.DONE_KEY) === '1') return;
+
+  B.buildGen1to3 = function(list) {
+    const { upsertCard } = B;
+    const SRC_FAM = 'Источник: Семейная родословная таблица Беницевичей (правки Е.И. Кузьмич, скан IMG_3949).';
+
+    // 1-е колено
+    const daugh = upsertCard(list, (n,y,p) => p.id === 'daughter' || n.includes('аполлинария') || n.includes('апполинария'), {
+      id: 'daughter', gen: 1, branch: 'union',
+      name: 'Кузьмич Аполлинария Николаевна', years: '30.10.2026', location: 'г. Мончегорск',
+      bio: 'Дочь Николая Юрьевича и Елены Иосифовны Кузьмич. Объединяет полесско-бобруйские роды (Кузьмичи, Барановы, Митраховичи) и ошмянско-сморгонские ветви ВКЛ (Беницевичи, Гируть, шляхта Вышомирские герба «Равич»).',
+      archive_note: SRC_FAM
+    });
+
+    const artemida = upsertCard(list, n => n.includes('артемида') || (n.includes('лещевич') && n.includes('ярослав')), {
+      id: 'lesh_artemida_2026', gen: 1, branch: 'wife',
+      name: 'Лещевич Артемида Артёмовна', years: '31.08.2026', location: 'Беларусь',
+      bio: 'Дочь Елизаветы Иосифовны (урожд. Беницевич) и Артёма Лещевича, двоюродная сестра Аполлинарии.',
+      archive_note: SRC_FAM
+    });
+
+    const nastyaB = upsertCard(list, n => n.includes('анастасия') && n.includes('беницевич'), {
+      id: 'ben_anastasia_g1', gen: 1, branch: 'wife',
+      name: 'Беницевич Анастасия', years: 'XXI век', location: 'Сморгонский р-н',
+      bio: 'Дочь Оксаны Вацлавовны Беницевич, внучка Вацлава Вацлавовича Беницевича.',
+      archive_note: SRC_FAM
+    });
+
+    // 2-е колено
+    const kolya = upsertCard(list, (n,y,p) => p.id === 'user' || n.includes('николай юрьевич'), {
+      id: 'user', gen: 2, branch: 'direct',
+      name: 'Николай Юрьевич Кузьмич', years: '03.08.1992', location: 'Мончегорск / Светлогорск',
+      bio: 'Автор, исследователь и хранитель «Летописи родов». Супруг Елены Иосифовны (урожд. Беницевич).'
+    });
+
+    const lena = upsertCard(list, (n,y,p) => p.id === 'wife_lena' || n.includes('елена иосифовна'), {
+      id: 'wife_lena', gen: 2, branch: 'wife',
+      name: 'Кузьмич Елена Иосифовна', years: '14.07.1993', location: 'г. Сморгонь / г. Мончегорск', maiden: 'Беницевич',
+      bio: 'Супруга Николая Юрьевича Кузьмич, старшая дочь Иосифа Вацлавовича и Инны Юрьевны Беницевич. Прямая наследница рода Беницевичей из застенка Постарини и шляхетской ветви Вышомирских герба «Равич».',
+      archive_note: SRC_FAM
+    });
+
+    const liza = upsertCard(list, n => n.includes('елизавета') && (n.includes('лещевич') || n.includes('беницевич') || n.includes('иосифовна')), {
+      id: 'lesh_elizabeth_2000', gen: 2, branch: 'wife',
+      name: 'Лещевич Елизавета Иосифовна', years: '08.02.2000', location: 'г. Сморгонь', maiden: 'Беницевич',
+      bio: 'Средняя дочь Иосифа Вацлавовича и Инны Юрьевны Беницевич, родная сестра Елены. В браке с Артёмом Лещевичем.',
+      archive_note: SRC_FAM
+    });
+
+    const artem = upsertCard(list, n => n.includes('лещевич') && (n.includes('артем') || n.includes('артём')), {
+      id: 'lesh_artem_g2', gen: 2, branch: 'wife',
+      name: 'Лещевич Артём', years: 'XX век', location: 'Беларусь',
+      bio: 'Супруг Елизаветы Иосифовны Лещевич (Беницевич), отец Артемиды.',
+      archive_note: SRC_FAM
+    });
+
+    const katya = upsertCard(list, n => n.includes('екатерина') && (n.includes('беницевич') || n.includes('иосифовна')), {
+      id: 'ben_ekaterina_2005', gen: 2, branch: 'wife',
+      name: 'Беницевич Екатерина Иосифовна', years: '25.08.2005', location: 'г. Сморгонь',
+      bio: 'Младшая дочь Иосифа Вацлавовича и Инны Юрьевны Беницевич, родная сестра Елены и Елизаветы.',
+      archive_note: SRC_FAM
+    });
+
+    const oksanaV = upsertCard(list, n => n.includes('оксана вацлавовна'), {
+      id: 'ben_oksana_vac', gen: 2, branch: 'wife',
+      name: 'Беницевич Оксана Вацлавовна', years: 'XX век', location: 'Сморгонский р-н',
+      bio: 'Двоюродная сестра Елены Иосифовны, дочь Вацлава Вацлавовича и Валентины Беницевич.',
+      archive_note: SRC_FAM
+    });
+
+    const yuliaV = upsertCard(list, n => n.includes('юлия вацлавовна'), {
+      id: 'ben_yulia_vac', gen: 2, branch: 'wife',
+      name: 'Беницевич Юлия Вацлавовна', years: 'XX век', location: 'Сморгонский р-н',
+      bio: 'Двоюродная сестра Елены Иосифовны, дочь Вацлава Вацлавовича и Валентины Беницевич.',
+      archive_note: SRC_FAM
+    });
+
+    const danilaT = upsertCard(list, n => n.includes('данила тадеушевич'), {
+      id: 'ben_danila_tad', gen: 2, branch: 'wife',
+      name: 'Беницевич Данила Тадеушевич', years: 'XXI век', location: 'Беларусь',
+      bio: 'Сын архитектора Тадеуша Владиславовича и Оксаны Николаевны Беницевич (правнук Владимира Викентьевича).',
+      archive_note: SRC_FAM
+    });
+
+    // 3-е колено
+    const iosif = upsertCard(list, n => n.includes('иосиф') && n.includes('беницевич'), {
+      id: 'ben_iosif_1966', gen: 3, branch: 'wife',
+      name: 'Беницевич Иосиф Вацлавович', years: '19.06.1966', location: 'г. Сморгонь',
+      bio: 'Отец Елены, Елизаветы и Екатерины. Сын Вацлава Викентьевича и Владиславы (урожд. Пастернак) из родового гнезда д. Постарини-3.',
+      archive_note: SRC_FAM
+    });
+
+    const inna = upsertCard(list, n => n.includes('инна') && n.includes('беницевич'), {
+      id: 'ben_inna_1974', gen: 3, branch: 'wife',
+      name: 'Беницевич Инна Юрьевна', years: '29.05.1974', location: 'г. Сморгонь', maiden: 'Гируть',
+      bio: 'Мама Елены, Елизаветы и Екатерины, супруга Иосифа Вацлавовича. Происходит из древнего ошмянского рода Гируть (Giruć), дочь Юрия и Терезы Леонардовны Гируть.',
+      archive_note: SRC_FAM + ' По роду Гируть: свод Ч. Малевского по Ошмянскому уезду XIX в.'
+    });
+
+    const vaclavJr = upsertCard(list, n => n.includes('вацлав вацлавович'), {
+      id: 'ben_vaclav_jr', gen: 3, branch: 'wife',
+      name: 'Беницевич Вацлав Вацлавович', years: '2-я пол. XX в.', location: 'Сморгонский р-н',
+      bio: 'Родной брат Иосифа Вацлавовича (дядя Елены), сын Вацлава Викентьевича и Владиславы (Пастернак). Супруг Валентины.',
+      archive_note: SRC_FAM
+    });
+
+    const valyaVac = upsertCard(list, (n,y,p) => p.id === 'ben_valentina_vac' || (p.branch === 'wife' && n.includes('валентина') && !n.includes('ивана')), {
+      id: 'ben_valentina_vac', gen: 3, branch: 'wife',
+      name: 'Беницевич Валентина', years: '2-я пол. XX в.', location: 'Сморгонский р-н',
+      bio: 'Супруга Вацлава Вацлавовича Беницевича, мама Оксаны и Юлии.',
+      archive_note: SRC_FAM
+    });
+
+    const tadeush = upsertCard(list, n => n.includes('тадеуш') && n.includes('беницевич'), {
+      id: 'ben_tadeush_g3', gen: 3, branch: 'wife',
+      name: 'Беницевич Тадеуш Владиславович', years: '2-я пол. XX в.', location: 'Беларусь',
+      bio: 'Архитектор. Двоюродный брат Иосифа Вацлавовича, сын фронтовика Владимира (Владислава) Викентьевича и Владиславы (Мизуло).',
+      archive_note: SRC_FAM
+    });
+
+    const oksanaR = upsertCard(list, n => n.includes('оксана николаевна'), {
+      id: 'ben_oksana_rom', gen: 3, branch: 'wife',
+      name: 'Беницевич Оксана Николаевна', years: '2-я пол. XX в.', location: 'Беларусь', maiden: 'Романчик',
+      bio: 'Зубной техник. Супруга архитектора Тадеуша Владиславовича Беницевича, мама Данилы.',
+      archive_note: SRC_FAM
+    });
+
+    const ivanVl = upsertCard(list, n => n.includes('иван владиславович'), {
+      id: 'ben_ivan_vlad', gen: 3, branch: 'wife',
+      name: 'Беницевич Иван Владиславович', years: '2-я пол. XX в.', location: 'Сморгонский р-н',
+      bio: 'Родной брат Тадеуша Владиславовича, сын Владимира (Владислава) Викентьевича и Владиславы (Мизуло).',
+      archive_note: SRC_FAM
+    });
+
+    const valyaIv = upsertCard(list, (n,y,p) => p.id === 'ben_valentina_iv', {
+      id: 'ben_valentina_iv', gen: 3, branch: 'wife',
+      name: 'Беницевич Валентина (супруга Ивана)', years: '2-я пол. XX в.', location: 'Сморгонский р-н',
+      bio: 'Супруга Ивана Владиславовича Беницевича.',
+      archive_note: SRC_FAM
+    });
+
+    return {
+      daugh, artemida, nastyaB, kolya, lena, liza, artem, katya, oksanaV, yuliaV, danilaT,
+      iosif, inna, vaclavJr, valyaVac, tadeush, oksanaR, ivanVl, valyaIv
+    };
+  };
+})();
+</script>
+<!-- === ROD_LENA_ARCHIVE_V6 (Кусок 3А: Поколения 4 и 5) === -->
+<script>
+(function() {
+  const B = window.__ROD_V6__;
+  if (!B || localStorage.getItem(B.DONE_KEY) === '1') return;
+
+  B.buildGen4to5 = function(list) {
+    const { upsertCard } = B;
+    const SRC_FAM = 'Источник: Семейная родословная таблица Беницевичей (правки Е.И. Кузьмич, скан IMG_3949).';
+
+    const vaclavSr = upsertCard(list, n => n.includes('вацлав викентьевич') || (n.includes('вацлав') && !n.includes('вацлавович') && n.includes('беницевич')), {
+      id: 'ben_vaclav_1930', gen: 4, branch: 'wife',
+      name: 'Беницевич Вацлав Викентьевич', years: '23.03.1930 – ?', location: 'д. Постарини-3, Сморгонский р-н',
+      bio: 'Дедушка Елены Иосифовны, младший сын Викентия Антоновича и Саломеи Беницевич. Продолжатель родового двора в д. Постарини-3 Жодишковского с/с.',
+      archive_note: SRC_FAM
+    });
+
+    const vladislava = upsertCard(list, n => n.includes('владислава') && !n.includes('мизуло') && !n.includes('владимира'), {
+      id: 'ben_vladislava_pas', gen: 4, branch: 'wife',
+      name: 'Беницевич Владислава', years: 'XX век', location: 'д. Постарини-3, Сморгонский р-н', maiden: 'Пастернак',
+      bio: 'Бабушка Елены Иосифовны, супруга Вацлава Викентьевича Беницевича, мама Иосифа и Вацлава.',
+      archive_note: SRC_FAM
+    });
+
+    const ivan1917 = upsertCard(list, n => (n.includes('иван') && n.includes('1917')) || n.includes('иван (ян)') || n.includes('иван(ян)'), {
+      id: 'ben_ivan_1917', gen: 4, branch: 'wife',
+      name: 'Беницевич Иван (Ян) Викентьевич', years: '1917 – погиб в ВОВ', location: 'д. Постарини-3, Сморгонский р-н',
+      bio: 'Старший брат деда Вацлава Викентьевича, сын Викентия Антоновича и Саломеи. Погиб на фронте в годы Великой Отечественной войны.',
+      archive_note: SRC_FAM + ' Дополнительно сверка: ОБД «Мемориал» / «Память народа».'
+    });
+
+    const vlad1921 = upsertCard(list, n => (n.includes('владимир') && n.includes('владислав')) || (n.includes('владислав') && n.includes('беницевич') && !n.includes('владиславович')), {
+      id: 'ben_vladimir_1921', gen: 4, branch: 'wife',
+      name: 'Беницевич Владимир (Владислав) Викентьевич', years: '1921 – ?', location: 'д. Постарини-3, Сморгонский р-н',
+      bio: 'Родной брат деда Вацлава Викентьевича. Ветеран Великой Отечественной войны, после фронта трудился в колхозе. Отец Тадеуша и Ивана.',
+      archive_note: SRC_FAM
+    });
+
+    const vladMiz = upsertCard(list, (n,y,p) => p.id === 'ben_vladislava_miz' || n.includes('мизуло'), {
+      id: 'ben_vladislava_miz', gen: 4, branch: 'wife',
+      name: 'Беницевич Владислава (супруга Владимира)', years: 'XX век', location: 'д. Постарини-3, Сморгонский р-н', maiden: 'Мизуло',
+      bio: 'Супруга фронтовика Владимира (Владислава) Викентьевича Беницевича, трудилась дояркой. Мама Тадеуша и Ивана.',
+      archive_note: SRC_FAM
+    });
+
+    const yanina29 = upsertCard(list, n => n.includes('янина') && n.includes('беницевич'), {
+      id: 'ben_yanina_1929', gen: 4, branch: 'wife',
+      name: 'Беницевич Янина (Мария) Викентьевна', years: '1929 – ?', location: 'д. Постарини-3, Сморгонский р-н',
+      bio: 'Родная сестра деда Вацлава Викентьевича, дочь Викентия Антоновича и Саломеи Беницевич.',
+      archive_note: SRC_FAM
+    });
+
+    const yuriyG = upsertCard(list, n => n.includes('гируть') && n.includes('юрий'), {
+      id: 'girut_yuriy_g4', gen: 4, branch: 'wife',
+      name: 'Гируть Юрий', years: 'XX век', location: 'Сморгонский р-н / Ошмянщина',
+      bio: 'Дедушка Елены Иосифовны по материнской линии, отец Инны Юрьевны Беницевич (Гируть). Коренной ошмянский род Гируть (Giruć).',
+      archive_note: 'Источник: Семейный архив + свод Ч. Малевского по родам Ошмянского уезда XIX в.'
+    });
+
+    const terezaG = upsertCard(list, n => n.includes('тереза') && (n.includes('гируть') || n.includes('леонард')), {
+      id: 'girut_tereza_g4', gen: 4, branch: 'wife',
+      name: 'Гируть Тереза Леонардовна', years: 'XX век', location: 'Сморгонский р-н / Ошмянщина',
+      bio: 'Бабушка Елены Иосифовны по материнской линии, супруга Юрия Гирутя, мама Инны Юрьевны.',
+      archive_note: 'Источник: Семейный архив ветви Гируть — Беницевич.'
+    });
+
+    const vikentiyA = upsertCard(list, n => n.includes('викентий антонович') || (n.includes('викентий') && n.includes('беницевич') && !n.includes('александр')), {
+      id: 'ben_vikentiy_1882', gen: 5, branch: 'wife',
+      name: 'Беницевич Викентий Антонович', years: 'ок. 1882 – ок. 1946', location: 'застенок Постарини-3 (приход Жодишки)',
+      bio: 'Прадед Елены Иосифовны, сын Антона Клементьевича Беницевича (1854 г.р.). Хозяин родового двора в Постаринях (по базе «Беларусь помнит» там же жил и похоронен фронтовик Сигизмунд Антонович Беницевич, 1919–1990).',
+      archive_note: SRC_FAM + ' Справочник Radzima.net: zaścianek Postarzynie I–III.'
+    });
+
+    const salomea = upsertCard(list, n => n.includes('саломея') || n.includes('соломея'), {
+      id: 'ben_salomea_1875', gen: 5, branch: 'wife',
+      name: 'Беницевич Саломея', years: '1875 – ?', location: 'застенок Постарини-3 (приход Жодишки)',
+      bio: 'Прабабушка Елены Иосифовны, супруга Викентия Антоновича Беницевича. Мать Ивана (1917), Владимира (1921), Янины (1929) и Вацлава (1930).',
+      archive_note: SRC_FAM
+    });
+
+    return { vaclavSr, vladislava, ivan1917, vlad1921, vladMiz, yanina29, yuriyG, terezaG, vikentiyA, salomea };
+  };
+})();
+</script>
+<!-- === ROD_LENA_ARCHIVE_V6 (Кусок 3Б: Поколения 6–9 и герб Равич) === -->
+<script>
+(function() {
+  const B = window.__ROD_V6__;
+  if (!B || localStorage.getItem(B.DONE_KEY) === '1') return;
+
+  B.buildGen6to9 = function(list) {
+    const { upsertCard } = B;
+    const SRC_FAM = 'Источник: Семейная родословная таблица Беницевичей (скан IMG_3949).';
+    const SRC_POL = 'Источник: Архивная схема рода Bieniuciewicz + метрики прихода Жодишки (Geneteka, Postarzynie).';
+
+    const anton = upsertCard(list, n => (n.includes('антон') || n.includes('antoni')) && n.includes('беницевич') && !n.includes('мечислав') && !n.includes('сигизмунд'), {
+      id: 'ben_anton_1854', gen: 6, branch: 'wife',
+      name: 'Беницевич Антон Клементьевич', years: '1854 – ?', location: 'застенок Постарини, Свенцянский / Ошмянский уезд',
+      bio: 'Прапрадед Елены (Antoni Bieniuciewicz), первенец Клеменса Сильвестровича и Петронеллы Ракович. Ключевое звено, соединившее польскую архивную схему XIX в. с семейной таблицей XX в.',
+      archive_note: SRC_FAM + ' + ' + SRC_POL
+    });
+
+    const klemens = upsertCard(list, n => n.includes('клеменс') || n.includes('klemens'), {
+      id: 'ben_klemens_1826', gen: 7, branch: 'wife',
+      name: 'Беницевич Клеменс Сильвестрович', years: 'ок. 1826 – ?', location: 'застенок Постарини (приход Жодишки / Нестанишки)',
+      bio: 'Прямой предок 7-го колена (Klemens Bieniuciewicz, отмечен маркером на родословной), старший сын Сильвестра Игнатьевича и шляхтянки Елены Вышомирской. Дети: Антон (1854), Каролина (1858), Изабелла (1860), Казимир (1863), Виктория (1865).',
+      archive_note: SRC_POL + ' Метрики костёлов Жодишки и Нестанишки (LVIA Вильнюс / НИАБ Гродно).'
+    });
+
+    const petronela = upsertCard(list, (n,y,p) => n.includes('петронел') || n.includes('petronel') || /ракович/i.test(B.getMeta(p).maiden || ''), {
+      id: 'ben_petronela_1831', gen: 7, branch: 'wife',
+      name: 'Беницевич Петронелла', years: 'ок. 1831 – ?', location: 'застенок Постарини (Ошмянщина)', maiden: 'Ракович',
+      bio: 'Супруга Клеменса Сильвестровича Беницевича (Petronela Rakowicz), мать Антона (1854). Из застенкового рода Раковичей Виленской губернии.',
+      archive_note: SRC_POL
+    });
+
+    const sylwester = upsertCard(list, n => n.includes('сильвестр') || n.includes('sylwester'), {
+      id: 'ben_sylwester_1805', gen: 8, branch: 'wife',
+      name: 'Беницевич Сильвестр Игнатьевич', years: '1805 – после 1859', location: 'застенок Постарини (приход Жодишки)',
+      bio: 'Предок 8-го колена (Sylwester Bieniuciewicz), старший сын Игнатия Беницевича и Анны Богданович. В 1804–1805 гг. дворы Беницевичей записаны в метриках Троицкого костёла м. Жодишки по д. Постарини.',
+      archive_note: SRC_POL + ' Индекс Geneteka (parafia Żodziszki, 1804–1805, Postarzynie).'
+    });
+
+    const helenaW = upsertCard(list, (n,y,p) => p.id === 'ben_helena_1799' || n.includes('вышомир') || (n.includes('елена') && !n.includes('иосифовна') && p.branch === 'wife'), {
+      id: 'ben_helena_1799', gen: 8, branch: 'wife',
+      name: 'Беницевич Елена (шляхта герба «Равич»)', years: 'ок. 1799 – 1859', location: 'Ошмянский / Свенцянский уезд ВКЛ', maiden: 'Вышомирская',
+      bio: 'Супруга Сильвестра Беницевича (Helena Wyszomirska). Из утверждённого шляхетского рода Вышомирских герба «Равич» (Rawicz — дева в короне на медведе). Дворянство подтверждено Виленским ДДС (08.03.1819) и Сенатом (14.11.1853).',
+      archive_note: 'Источник: Cz. Malewski «Rodziny szlacheckie na Litwie w XIX w.»; LVIA (Вильнюс), ф. 515, оп. 15, т. 3, с. 375.'
+    });
+
+    const ignacy = upsertCard(list, n => n.includes('игнатий') || n.includes('ignacy'), {
+      id: 'ben_ignacy_1759', gen: 9, branch: 'wife',
+      name: 'Беницевич Игнатий', years: 'ок. 1759 – 1832', location: 'застенок Постарини, ВКЛ (приход Жодишки / Нестанишки)',
+      bio: 'Старейший известный родоначальник прямой линии Беницевичей (Ignacy Beniuciewicz) эпохи Речи Посполитой и ВКЛ. Отец Сильвестра (1805), Дионисия/Даниэля (1808–1873) и Ефросиньи (1810).',
+      archive_note: SRC_POL + ' Опись Свирского деканата 1784 г. (Постарини).'
+    });
+
+    const annaB = upsertCard(list, (n,y,p) => p.id === 'ben_anna_1853' || n.includes('богданович') || (n.includes('анна') && p.branch === 'wife'), {
+      id: 'ben_anna_1853', gen: 9, branch: 'wife',
+      name: 'Беницевич Анна', years: 'XVIII в. – 1853', location: 'Ошмянский повет ВКЛ', maiden: 'Богданович',
+      bio: 'Пращурка 9-го колена (Anna Bohdanowicz), супруга Игнатия Беницевича. Из старинного шляхетско-околичного рода Богдановичей Виленского края.',
+      archive_note: SRC_POL + ' Свод Ч. Малевского по шляхте Ошмянского повета.'
+    });
+
+    return { anton, klemens, petronela, sylwester, helenaW, ignacy, annaB };
+  };
+})();
+</script>
+<!-- === ROD_LENA_ARCHIVE_V6 (Кусок 4: Сшивка семей и запись в chronicle_persons) === -->
+<script>
+(function() {
+  const B = window.__ROD_V6__;
+  if (!B || localStorage.getItem(B.DONE_KEY) === '1') return;
+
+  // Ждём загрузки базы и режима админа (проверяем каждые 1.5 сек, чтобы облако не перезатёрло данные)
+  const timer = setInterval(async function() {
+    if (localStorage.getItem(B.DONE_KEY) === '1') { clearInterval(timer); return; }
+    const isAdm = window.isAdmin === true || localStorage.getItem('rod_admin') === '1';
+    if (!isAdm) return;
+
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(B.PERSONS_KEY) || '[]'); } catch (e) {}
+    if (!list || list.length < 5) return;
+
+    clearInterval(timer);
+
+    // 1. Убираем ошибочные карточки бокового Александра (1832) и Викентия Александровича (1858)
+    const wrong = list.filter(p =>
+      ['ben_vikentiy_1858', 'ben_alexander_1832', 'ben_marianna_1832'].includes(p.id) ||
+      /викентий\s+александрович|александр\s+сильвестрович/i.test(p.name) ||
+      (/марианна/i.test(p.name) && /гиль/i.test(B.getMeta(p).maiden || p.name))
+    );
+    const dropIds = new Set(wrong.map(x => String(x.id)));
+    list = list.filter(p => !dropIds.has(String(p.id)));
+
+    // 2. Собираем и обновляем все карточки 1–9 колен
+    const N = Object.assign({}, B.buildGen1to3(list), B.buildGen4to5(list), B.buildGen6to9(list));
+    const { link, unlink, siblings, getMeta } = B;
+
+    const byId = new Map(list.map(p => [p.id, p]));
+    for (const p of list) {
+      getMeta(p).links = getMeta(p).links.filter(l => l && l.id && l.id !== p.id && byId.has(l.id));
+    }
+
+    // Чистим старые ошибочные привязки Валентины к 4-му колену и Соломеи к 7-му
+    unlink(N.vaclavSr, N.valyaVac);
+    unlink(N.iosif, N.valyaVac);
+    unlink(N.klemens, N.salomea);
+
+    // 3. Прошиваем точные родственные связи по семьям:
+    link(N.kolya, N.lena, 'spouse');
+    link(N.daugh, N.kolya, 'parent');
+    link(N.daugh, N.lena, 'parent');
+
+    link(N.liza, N.artem, 'spouse');
+    link(N.artemida, N.liza, 'parent');
+    link(N.artemida, N.artem, 'parent');
+
+    link(N.iosif, N.inna, 'spouse');
+    for (const ch of [N.lena, N.liza, N.katya]) { link(ch, N.iosif, 'parent'); link(ch, N.inna, 'parent'); }
+    siblings([N.lena, N.liza, N.katya]);
+
+    link(N.vaclavJr, N.valyaVac, 'spouse');
+    for (const ch of [N.oksanaV, N.yuliaV]) { link(ch, N.vaclavJr, 'parent'); link(ch, N.valyaVac, 'parent'); }
+    siblings([N.oksanaV, N.yuliaV]);
+    link(N.nastyaB, N.oksanaV, 'parent');
+
+    link(N.yuriyG, N.terezaG, 'spouse');
+    link(N.inna, N.yuriyG, 'parent');
+    link(N.inna, N.terezaG, 'parent');
+
+    link(N.vaclavSr, N.vladislava, 'spouse');
+    for (const ch of [N.iosif, N.vaclavJr]) { link(ch, N.vaclavSr, 'parent'); link(ch, N.vladislava, 'parent'); }
+    siblings([N.iosif, N.vaclavJr]);
+
+    link(N.vlad1921, N.vladMiz, 'spouse');
+    for (const ch of [N.tadeush, N.ivanVl]) { link(ch, N.vlad1921, 'parent'); link(ch, N.vladMiz, 'parent'); }
+    siblings([N.tadeush, N.ivanVl]);
+    link(N.tadeush, N.oksanaR, 'spouse');
+    link(N.danilaT, N.tadeush, 'parent');
+    link(N.danilaT, N.oksanaR, 'parent');
+    link(N.ivanVl, N.valyaIv, 'spouse');
+
+    link(N.vikentiyA, N.salomea, 'spouse');
+    for (const ch of [N.vaclavSr, N.ivan1917, N.vlad1921, N.yanina29]) { link(ch, N.vikentiyA, 'parent'); link(ch, N.salomea, 'parent'); }
+    siblings([N.vaclavSr, N.ivan1917, N.vlad1921, N.yanina29]);
+
+    link(N.vikentiyA, N.anton, 'parent');
+    link(N.klemens, N.petronela, 'spouse');
+    link(N.anton, N.klemens, 'parent');
+    link(N.anton, N.petronela, 'parent');
+
+    link(N.sylwester, N.helenaW, 'spouse');
+    link(N.klemens, N.sylwester, 'parent');
+    link(N.klemens, N.helenaW, 'parent');
+
+    link(N.ignacy, N.annaB, 'spouse');
+    link(N.sylwester, N.ignacy, 'parent');
+    link(N.sylwester, N.annaB, 'parent');
+
+    // 4. Сохраняем локально и отправляем в настоящую таблицу chronicle_persons (с фолбэком на persons)
+    window.__ROD_INTERNAL_SAVE__ = true;
+    localStorage.setItem(B.PERSONS_KEY, JSON.stringify(list));
+    window.__ROD_INTERNAL_SAVE__ = false;
+
+    const html = document.documentElement.innerHTML;
+    const u = (html.match(/https:\/\/[a-z0-9]+\.supabase\.co/i) || [])[0] || window.SUPABASE_URL;
+    const k = (html.match(/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/) || [])[0] || window.SUPABASE_KEY;
+
+    if (u && k) {
+      const headers = {
+        apikey: k, Authorization: 'Bearer ' + k,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      };
+      for (const tbl of ['chronicle_persons', 'persons']) {
+        for (const wid of dropIds) {
+          try { await fetch(`${u}/rest/v1/${tbl}?id=eq.${encodeURIComponent(wid)}`, { method: 'DELETE', headers }); } catch (e) {}
+        }
+        try {
+          const r = await fetch(`${u}/rest/v1/${tbl}`, { method: 'POST', headers, body: JSON.stringify(list) });
+          if (r.ok) break;
+        } catch (e) {}
+      }
+    }
+
+    localStorage.setItem(B.DONE_KEY, '1');
+    alert('✅ Линия Елены (1–9 колена, биографии, Постарини и герб «Равич») записана в облако!');
+    location.reload();
+  }, 1800);
+})();
+</script>
 
 </body>
 </html>
