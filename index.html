@@ -6691,6 +6691,11 @@ window.ROD_EPOCH_BASE = [
   setInterval(mountAdminFixBtn, 2500);
 })();
 </script>
+<!-- === ROD_HIDE_CHRONO_BTN (Скрытие одноразовой кнопки хронологии) === -->
+<style>#rodChronoFixBtn { display: none !important; }</style>
+<script>
+  document.getElementById('rodChronoFixBtn')?.remove();
+</script>
 
 </body>
 </html>
